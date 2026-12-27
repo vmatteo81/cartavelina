@@ -50,8 +50,9 @@ const TEXT = "Questo paragrafo racconta una storia abbastanza lunga da poter all
     check("il sito aperto davanti è vero", !l[0].light && l[0].active, show(l));
     await sleep(500);
     await front(l[1].id);
-    l = await until(go, (x) => x[0].light, 9000);
-    check("cambiando scheda torna leggera in pochi secondi", l[0].light && l[1].active, show(l));
+    // A scambio finito: la scheda vera non c'è più.
+    l = await until(go, (x) => x.length === 2 && x[0].light && x[1].active, 9000);
+    check("cambiando scheda torna leggera in pochi secondi", l.length === 2 && l[0].light && l[1].active, show(l));
 
     // Uno sguardo a un'altra scheda e ritorno: non succede niente.
     const peek = await open(base + "/sguardo");
@@ -108,8 +109,8 @@ const TEXT = "Questo paragrafo racconta una storia abbastanza lunga da poter all
 
     // Escludere un sito mentre è leggero riapre il sito.
     await env.pop("chrome.storage.local.set({ excludedSites: ['localhost', '127.0.0.1'] })");
-    l = await until(wins.ferma, (x) => !x[0].light, 8000);
-    check("escludere un sito leggero riapre quello vero", !l[0].light && /\/ferma$/.test(l[0].url), show(l));
+    l = await until(wins.ferma, (x) => x.length === 2 && !x[0].light && /\/ferma$/.test(x[0].url), 8000);
+    check("escludere un sito leggero riapre quello vero", l.length === 2 && !l[0].light && /\/ferma$/.test(l[0].url), show(l));
   } catch (err) {
     check("nessun errore", false, String((err && err.stack) || err));
   }
