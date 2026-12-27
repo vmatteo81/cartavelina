@@ -100,6 +100,7 @@
       const title = String(t.title || prev.title || "").replace(/^(?:\(\d+\+?\)\s*)+(?=\S)/, "").slice(0, 300);
       const rec = {
         url: original,
+        tabId: t.id,
         title,
         windowId: t.windowId,
         index: t.index,

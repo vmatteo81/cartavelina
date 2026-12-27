@@ -18,11 +18,11 @@ Misurato il 27/12/2026 su un Chrome usato davvero, con 14 schede aperte (posta, 
 | Cartavelina accesa | 1.008 MB | 7,7% |
 | Differenza | **1.327 MB in meno (57%)** | circa il 30% in meno |
 
-È un solo computer con le sue schede: i tuoi numeri saranno diversi. Nel conto ci sono anche le altre estensioni, che Cartavelina tiene spente mentre è accesa (qui 7 su 9). Il processore cambia molto da un minuto all'altro: prendilo come indicazione. Risparmi di più con siti pesanti e molte schede, poco con siti già piccoli.
+È un solo computer con le sue schede: i tuoi numeri saranno diversi. Nel conto ci sono anche le altre estensioni, che Cartavelina tiene spente mentre è accesa (qui 7 su 9). Il consumo di processore è stato misurato con la versione precedente, che riapriva meno spesso le app senza novità. Il processore cambia molto da un minuto all'altro: prendilo come indicazione. Risparmi di più con siti pesanti e molte schede, poco con siti già piccoli.
 
 ## Come si usa
 
-Non devi fare niente: tutte le schede diventano leggere, tranne i siti che escludi tu. Un sito vero torna leggero appena passi a un'altra scheda, oppure dopo un minuto che non lo tocchi, anche se ce l'hai davanti. Il minuto si cambia nelle Impostazioni.
+L'alleggerimento automatico aspetta almeno cinque minuti dal primo indirizzo web di una scheda nuova. Poi la scheda diventa leggera quando passi a un'altra o dopo un minuto che non la tocchi, anche se ce l'hai davanti. Quando riapri il sito vero da una copia leggera, queste regole valgono subito. Nelle Impostazioni puoi cambiare il tempo di inattività ed escludere siti.
 
 - **Apri il sito vero**, in alto nella pagina leggera, riporta il sito.
 - **(3)** davanti al titolo della scheda vuol dire tre novità. **Letto** le segna come viste.
@@ -36,7 +36,7 @@ Il giro parte ogni minuto e legge una scheda alla volta.
 
 - I siti il cui testo è già nella pagina si leggono ogni minuto.
 - Gmail, Yahoo Mail e Aruba hanno un modo proprio di leggere l'elenco e la stessa grafica di posta. Tutti gli altri siti passano dallo stesso percorso generico.
-- Le app vanno riaperte per leggerle, e questo consuma processore. Se non cambiano si rileggono sempre più di rado, fino a una volta ogni 10 minuti. Alla prima novità tornano a ogni minuto.
+- Anche le app si riaprono ogni minuto, entro il tempo a disposizione per ogni giro. Riaprirle consuma processore. Se la lettura fallisce, Cartavelina riprova più di rado.
 - Quando apri una scheda leggera, si rilegge subito.
 
 ## Come si presenta la copia

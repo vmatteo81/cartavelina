@@ -25,6 +25,7 @@ const TEXT = "Questo paragrafo racconta una storia abbastanza lunga da poter all
   const killer = setTimeout(() => { console.log("FAIL timeout complessivo"); if (env) env.cleanup(); process.exit(1); }, 58000);
   try {
     env = await startChrome("ramsaver-front-");
+    await env.swEval("newTabGraceMs = 0");
     await env.pop("chrome.storage.local.set({ auto: true, minutes: 1, refreshMinutes: 0, excludedSites: ['localhost'] })");
     const at = async (win) => (await env.pop(`chrome.tabs.query({ windowId: ${win} }).then((l) => l.map((t) => ({ id: t.id, url: t.url || "", active: t.active, index: t.index })))`))
       .sort((a, b) => a.index - b.index).map((t) => ({ ...t, light: t.url.includes("light.html") }));

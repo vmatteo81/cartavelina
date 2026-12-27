@@ -20,18 +20,18 @@ Measured on 27 December 2026 on a Chrome in daily use with 14 tabs (mail, dashbo
 | Cartavelina on | 1,008 MB | 7.7% |
 | Difference | **1,327 MB less (57%)** | about 30% less |
 
-One computer, one set of tabs: your numbers will differ. The figures include the other extensions, which Cartavelina keeps off while it is on (7 of 9 here). CPU changes a lot from one minute to the next, so take that figure as an indication. Heavy sites save a lot, small ones little.
+One computer, one set of tabs: your numbers will differ. The figures include the other extensions, which Cartavelina keeps off while it is on (7 of 9 here). The CPU figures were measured with the earlier version that reopened unchanged apps less often. CPU changes a lot from one minute to the next, so take that figure as an indication. Heavy sites save a lot, small ones little.
 
 ## How it works
 
-- Every tab becomes a light page, except the sites you exclude. A real site goes light again as soon as you switch to another tab, or after one minute without touching it, even if it is in front. You can change the time in the popup.
+- Automatic lightening waits at least five minutes from a new tab's first web address. After that, the tab goes light when you switch tabs or after one minute without touching it, even if it is in front. Those rules apply right away when you reopen a real site from its light copy. You can change the idle time or exclude sites in the popup.
 - Every minute the light page reads the site again and keeps only the text. New lines collect in a box at the top until you press **Letto** (read), and the tab title shows how many there are.
 - Pinned tabs become light too, and stay pinned.
 - The copy uses the full window width: long text flows in columns, dashboard tiles become a row of figures, short sections and rankings sit side by side.
 - Your other extensions stay off while Cartavelina is on, except the ones you tick in the panel (Claude is ticked at first). They come back when you turn Cartavelina off. Turn it off before removing Cartavelina, or re-enable them from `chrome://extensions`.
 - Endless CSS animations in the visible page pause after 30 seconds without mouse or keyboard (5 when you are in another program) and resume at the first movement. Videos, canvas games and loading indicators are left alone.
 - Web apps whose HTML has no text (chat, dashboards) are read in turn by a single muted, pinned worker tab, so there is one heavy page at a time. Images, media and fonts are blocked in that tab.
-- Apps that do not change are reopened less and less often, down to once every 10 minutes. The first change brings them back to every minute.
+- Apps are reopened every minute too, within the time budget for each round. Failed reads are retried less often.
 - Gmail is read through its Atom feed. Yahoo Mail and Aruba Webmail have a small reader of their own and share one mail layout. Every other site goes through the same generic path.
 - If your login has expired, the real site comes back by itself.
 - **Apri il sito vero** (open the real site) restores the original in the same place, with the form values you had typed.

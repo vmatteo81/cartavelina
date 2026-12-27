@@ -8,7 +8,7 @@ if (!globalThis.cartavelinaAuth && typeof importScripts === "function") {
 
 const api = globalThis.browser ?? chrome;
 const isFirefox = api.runtime.getURL("").startsWith("moz-extension:");
-const WORKER_VERSION = "0.8.0";
+const WORKER_VERSION = "0.8.1";
 cartavelinaOthers.watch();
 // Prova un sito alla volta: solo questi si alleggeriscono, gli altri restano veri. Lista vuota = tutti.
 const ONLY_SITES = []; // vuota = tutti i siti; "sito.it/pagina$" = solo quella pagina
@@ -23,6 +23,10 @@ const IDLE_PREFIX = api.runtime.getURL(IDLE_PAGE);
 const APP_DNR_RULE_ID = 71001;
 const APP_PAUSE_KEY = "appWorkerPaused";
 const APP_TAB_KEY = "appWorkerTab";
+const WORKER_TAB_LAST_KEY = "workerTabLast";
+// Si legge prima che la pulizia possa cancellarlo.
+const startupWorkerTabId = api.storage.local.get(WORKER_TAB_LAST_KEY)
+  .then((got) => got[WORKER_TAB_LAST_KEY], () => null);
 const APP_BLOCK_KEY = "appBlocked";
 const APP_LAST_KEY = "appLast";
 const GMAIL_WORKER_KEY = "gmailWorkerLast";
@@ -124,7 +128,7 @@ const HTML_TURN_MS = 15000;
 const FEED_TURN_MS = 15000;
 const APP_TURN_MS = 25000;
 const VISIT_REFRESH_MS = 20000;
-// Riaprire un'app costa processore: chi non cambia viene riletto sempre più di rado, e c'è un tetto per giro.
+// Le letture fallite si ritentano più di rado. C'è un tetto per giro.
 const APP_PACE_KEY = "appPace";
 let appPaceMax = 10; // al massimo un giro ogni dieci
 let appRoundMs = 15000; // tempo di app per giro
@@ -1309,6 +1313,14 @@ async function removeTabQuietly(tabId) {
   }
 }
 
+async function removeTabIfWindowStays(tab) {
+  const tabs = await api.tabs.query({ windowId: tab.windowId }).catch(() => []);
+  if (!tabs.some((t) => t.id === tab.id)) return true;
+  if (tabs.length <= 1) return false;
+  await removeTabQuietly(tab.id);
+  return true;
+}
+
 async function tabExists(tabId) {
   try {
     await api.tabs.get(tabId);
@@ -1375,7 +1387,7 @@ async function finishLighten(originalId, lightId, entry, ready, opts) {
     if (!(await tabExists(lightId))) {
       if (isWebUrl(entry.url)) {
         try {
-          await api.tabs.create({ url: entry.url, active: false });
+          await createRestoredTab({ url: entry.url, active: false });
         } catch {
           // Senza originale e senza copia la scheda non si può ricostruire qui.
         }
@@ -1658,7 +1670,7 @@ async function restoreLight(lightTabId, wanted) {
 
   let restored;
   try {
-    restored = await api.tabs.create({
+    restored = await createRestoredTab({
       url: elsewhere ? wanted : url,
       windowId: tab.windowId,
       index: tab.index,
@@ -2032,6 +2044,7 @@ async function currentLightRecords() {
     if (title === host && prev) title = prev;
     const rec = {
       url,
+      tabId: t.id,
       title: title.slice(0, 300),
       windowId: t.windowId,
       index: t.index,
@@ -2106,6 +2119,10 @@ function scheduleListPrune() {
   }, LIST_PRUNE_MS);
 }
 
+function isNewTabUrl(url) {
+  return url === "chrome://newtab/" || url === "chrome://new-tab-page/";
+}
+
 async function reopenLightTabsAfterUpdate() {
   if (await isMasterOff()) {
     await restoreLeftoverLightsWhileOff();
@@ -2115,6 +2132,8 @@ async function reopenLightTabsAfterUpdate() {
   const list = Array.isArray(got.openLightTabs) ? got.openLightTabs : [];
   const live = await api.tabs.query({});
   const existing = new Map();
+  const newTabs = new Set(live.filter((t) => isNewTabUrl(t.pendingUrl || t.url)).map((t) => t.id));
+  const duplicates = [];
   for (const t of live) {
     if (!isLightUrl(t.url)) continue;
     const original = originalOfLight(t);
@@ -2123,9 +2142,12 @@ async function reopenLightTabsAfterUpdate() {
   }
   for (const item of list) {
     if (!item || !isWebUrl(item.url)) continue;
+    const spare = newTabs.delete(item.tabId) ? await api.tabs.get(item.tabId).catch(() => null) : null;
+    const reuse = spare && isNewTabUrl(spare.pendingUrl || spare.url);
     const have = existing.get(item.url) || 0;
     if (have > 0) {
       existing.set(item.url, have - 1);
+      if (reuse) duplicates.push(spare.id);
       continue;
     }
     const token = randomToken();
@@ -2137,6 +2159,13 @@ async function reopenLightTabsAfterUpdate() {
     if (typeof item.windowId === "number") spec.windowId = item.windowId;
     if (typeof item.index === "number") spec.index = item.index;
     let created = null;
+    if (reuse) {
+      created = await api.tabs.update(spare.id, { url: spec.url }).catch(() => null);
+      if (created) {
+        await protectLightTab(created.id);
+        continue;
+      }
+    }
     try {
       created = await api.tabs.create(spec);
     } catch {
@@ -2157,6 +2186,11 @@ async function reopenLightTabsAfterUpdate() {
       }
     }
   }
+  for (const id of duplicates) {
+    const tab = await api.tabs.get(id).catch(() => null);
+    if (tab && isNewTabUrl(tab.pendingUrl || tab.url)) await removeTabIfWindowStays(tab);
+  }
+  await adoptReloadedWorkerTab();
 }
 
 // La scheda di lavoro è fissata come quelle dell'utente: dopo un riavvio la riconosce solo il silenzio messo da noi.
@@ -2225,6 +2259,44 @@ async function inTheMiddle(tabId) {
 const FRONT_KEY = "frontTabs";
 let leaveGraceMs = 3000; // un'occhiata a un'altra scheda e ritorno non conta
 let frontChain = Promise.resolve();
+let newTabGraceMs = 5 * 60 * 1000;
+let newTabChain = Promise.resolve();
+
+function newTabKey(tabId) {
+  return "newTab:" + tabId;
+}
+
+function withNewTabLock(fn) {
+  const job = newTabChain.then(fn);
+  newTabChain = job.catch(() => {});
+  return job;
+}
+
+// 0 finché non c'è un sito, -1 per i ripristini.
+function noteNewTab(tabId, at, created = false) {
+  return withNewTabLock(async () => {
+    const key = newTabKey(tabId);
+    const got = await api.storage.session.get(key);
+    if (got[key] === (created ? undefined : 0)) await api.storage.session.set({ [key]: at });
+  });
+}
+
+function createRestoredTab(spec) {
+  return withNewTabLock(async () => {
+    // onCreated passa dopo che la scheda è stata segnata come ripristinata.
+    const tab = await api.tabs.create(spec);
+    await api.storage.session.set({ [newTabKey(tab.id)]: -1 }).catch(() => {});
+    return tab;
+  });
+}
+
+async function newTabProtected(tabId, now) {
+  if (!newTabGraceMs) return false;
+  await newTabChain;
+  const key = newTabKey(tabId);
+  const at = (await api.storage.session.get(key))[key];
+  return at === 0 || (at > 0 && now - at < newTabGraceMs);
+}
 
 // Cambio scheda: il sito vero che stavi usando torna leggero.
 function noteFront(tabId, windowId) {
@@ -2267,6 +2339,7 @@ async function autoTickTab(tabId, now, settings, limit) {
   if (tab.audible || tab.discarded || (await isOurWorker(tab))) return null;
   if (tab.status === "loading") return null;
   if (!isWebUrl(tab.url) || isLightUrl(tab.url)) return null;
+  if (await newTabProtected(tabId, now)) return null;
   const last = typeof tab.lastAccessed === "number" ? tab.lastAccessed : 0;
   const ahead = now - Date.now(); // zero, tranne nelle prove
   const stillFront = async (t) => ahead + (await frontIdleMs(t)) >= limit && !(await inTheMiddle(t.id));
@@ -2326,6 +2399,7 @@ async function autoTickNow(now) {
   if (lightenNow) {
     for (const tab of await api.tabs.query({})) {
       if (!isTabId(tab.id) || tab.active || tab.audible || !isWebUrl(tab.url) || !siteAllowed(settings, tab.url)) continue;
+      if (await newTabProtected(tab.id, now)) continue;
       await enqueueWork(() => lightenOne(tab.id, false), false).catch(() => {});
     }
   }
@@ -2387,7 +2461,7 @@ async function autoRestoreLight(lightId) {
 
     let restored;
     try {
-      restored = await api.tabs.create({
+      restored = await createRestoredTab({
         url,
         windowId: tab.windowId,
         index: tab.index,
@@ -2678,7 +2752,7 @@ async function restoreAfterLogin(lightTabId) {
   const keeper = lastUserTabId && lastUserTabId !== lightTabId ? lastUserTabId : null;
   let restored;
   try {
-    restored = await api.tabs.create({
+    restored = await createRestoredTab({
       url,
       windowId: tab.windowId,
       index: tab.index,
@@ -2858,6 +2932,37 @@ async function workerTabIdStored() {
   return isTabId(got[APP_TAB_KEY]) ? got[APP_TAB_KEY] : null;
 }
 
+async function setWorkerTabId(id) {
+  await startupWorkerTabId;
+  if (isTabId(id)) {
+    await Promise.all([
+      api.storage.session.set({ [APP_TAB_KEY]: id }),
+      api.storage.local.set({ [WORKER_TAB_LAST_KEY]: id }),
+    ]);
+  } else {
+    await Promise.all([
+      api.storage.session.remove(APP_TAB_KEY),
+      api.storage.local.remove(WORKER_TAB_LAST_KEY),
+    ]);
+  }
+}
+
+let adoptedReloadedWorker = false;
+
+async function adoptReloadedWorkerTab() {
+  const id = await startupWorkerTabId;
+  if (!isTabId(id)) return;
+  const tab = await api.tabs.get(id).catch(() => null);
+  const url = tab && (tab.pendingUrl || tab.url);
+  if (!tab || !tab.pinned || (!isNewTabUrl(url) && !isWebUrl(url))) return;
+  const idle = await api.tabs.update(id, { url: IDLE_PREFIX }).catch(() => null);
+  if (!idle) return;
+  await setWorkerTabId(id);
+  adoptedReloadedWorker = true;
+  await clearWorkerVisit();
+  await applyWorkerTabState(id);
+}
+
 async function isWorkerTabId(tabId) {
   if (!isTabId(tabId)) return false;
   const stored = await workerTabIdStored();
@@ -2935,7 +3040,7 @@ async function recreateWorkerTab(tabId) {
   } finally {
     closingWorkerTab = false;
   }
-  try { await api.storage.session.remove(APP_TAB_KEY); } catch { /* ok */ }
+  try { await setWorkerTabId(null); } catch { /* ok */ }
   await clearWorkerVisit();
   return ensureWorkerTab();
 }
@@ -2961,7 +3066,7 @@ async function discardParkedWorker(tabId) {
       newId = null;
     } else if (discarded && isTabId(discarded.id)) {
       newId = discarded.id;
-      await api.storage.session.set({ [APP_TAB_KEY]: newId });
+      await setWorkerTabId(newId);
       await applyWorkerTabState(newId);
       await keepWorkerInactive(newId);
     }
@@ -2972,18 +3077,19 @@ async function discardParkedWorker(tabId) {
   return newId;
 }
 
-async function closeWorkerTab() {
+async function closeWorkerTab(clearVisit = true) {
   const id = await workerTabIdStored();
   closingWorkerTab = true;
   try {
-    if (isTabId(id)) await removeTabQuietly(id);
+    let keep = null;
     const tabs = await api.tabs.query({});
     for (const t of tabs) {
-      if (isIdleUrl(t.url) || (isTabId(id) && t.id === id)) await removeTabQuietly(t.id);
+      if (!isIdleUrl(t.pendingUrl || t.url) && t.id !== id) continue;
+      if (!(await removeTabIfWindowStays(t)) && (keep === null || t.id === id)) keep = t.id;
     }
-    await api.storage.session.remove(APP_TAB_KEY);
+    await setWorkerTabId(keep);
     await applyWorkerBlockRules(null);
-    await clearWorkerVisit();
+    if (clearVisit) await clearWorkerVisit();
   } finally {
     closingWorkerTab = false;
   }
@@ -3027,7 +3133,7 @@ function firstPinnedGroup(tabs, windowId) {
 }
 
 async function closeRestartedWorkerOrphans() {
-  if (appRoundBusy) return;
+  if (appRoundBusy || adoptedReloadedWorker) return;
   if (!restartOrphanWindowOpen || Date.now() - SW_STARTED_AT > 8000) {
     restartOrphanWindowOpen = false;
     return;
@@ -3049,10 +3155,13 @@ async function closeRestartedWorkerOrphans() {
   const tabs = await api.tabs.query({});
   const originals = await lightOriginals();
 
-  const closeQuiet = async (tabId) => {
+  const closeQuiet = async (tab) => {
     closingWorkerTab = true;
-    await removeTabQuietly(tabId);
-    closingWorkerTab = false;
+    try {
+      await removeTabIfWindowStays(tab);
+    } finally {
+      closingWorkerTab = false;
+    }
   };
 
   if (visit && typeof visit.url === "string" && isWebUrl(visit.url)) {
@@ -3068,7 +3177,7 @@ async function closeRestartedWorkerOrphans() {
     }
     if (!victim && sameHostPinned.length === 1) victim = sameHostPinned[0];
     if (victim && isTabId(victim.id) && !victim.active) {
-      await closeQuiet(victim.id);
+      await closeQuiet(victim);
       await clearWorkerVisit();
     } else if (sameHostPinned.length > 0) {
       await clearWorkerVisit();
@@ -3081,14 +3190,14 @@ async function closeRestartedWorkerOrphans() {
     const matchesLight = originals.some((orig) => sameExactAddress(t.url, orig));
     if (!matchesLight) continue;
     if (tabMutedByUs(t)) {
-      await closeQuiet(t.id);
+      await closeQuiet(t);
       continue;
     }
     const worker = afterVisit.find((w) => w.windowId === t.windowId && isIdleUrl(w.url));
     if (!worker) continue;
     const nextToWorker = Math.abs(t.index - worker.index) === 1;
     const inFirstPinned = firstPinnedGroup(afterVisit, t.windowId).some((w) => w.id === t.id);
-    if (nextToWorker && inFirstPinned) await closeQuiet(t.id);
+    if (nextToWorker && inFirstPinned) await closeQuiet(t);
   }
 }
 
@@ -3100,7 +3209,7 @@ async function keepOneIdleWorkerTab() {
   const keep = idles.find((t) => t.id === stored) || idles.find((t) => !t.active) || idles[0];
   closingWorkerTab = true;
   for (const t of idles) {
-    if (t.id !== keep.id) await removeTabQuietly(t.id);
+    if (t.id !== keep.id) await removeTabIfWindowStays(t);
   }
   closingWorkerTab = false;
   return keep;
@@ -3111,25 +3220,15 @@ async function closeOrphanWorkerTabs() {
     await closeWorkerTab();
     return;
   }
+  if (appRoundBusy || appVisitBusy) return; // sta leggendo un sito: la chiude chi l'ha aperta
   await closeRestartedWorkerOrphans();
   await keepOneIdleWorkerTab();
   const stored = await workerTabIdStored();
-  const tabs = await api.tabs.query({});
   const paused = await appPaused();
   const apps = await listAppLightTabs();
-  for (const t of tabs) {
-    const idle = isIdleUrl(t.url);
-    const isStored = t.id === stored;
-    if (!idle && !isStored) continue;
-    if (paused || !apps.length) {
-      closingWorkerTab = true;
-      await removeTabQuietly(t.id);
-      closingWorkerTab = false;
-    }
-  }
+  if (appRoundBusy || appVisitBusy) return;
   if (paused || !apps.length) {
-    await api.storage.session.remove(APP_TAB_KEY);
-    await applyWorkerBlockRules(null);
+    await closeWorkerTab(false);
     return;
   }
   if (isTabId(stored) && (await tabExists(stored))) {
@@ -3138,11 +3237,11 @@ async function closeOrphanWorkerTabs() {
   }
   const leftover = (await api.tabs.query({})).find((t) => isIdleUrl(t.url));
   if (leftover && isTabId(leftover.id)) {
-    await api.storage.session.set({ [APP_TAB_KEY]: leftover.id });
+    await setWorkerTabId(leftover.id);
     await applyWorkerBlockRules(leftover.id);
     return;
   }
-  await api.storage.session.remove(APP_TAB_KEY);
+  await setWorkerTabId(null);
 }
 
 async function pinnedEndIndex(windowId) {
@@ -3166,6 +3265,8 @@ async function keepWorkerInactive(tabId) {
 }
 
 async function ensureWorkerTab() {
+  // Le copie riaperte possono chiedere subito la scheda di lavoro.
+  if (!lightRestoreDone && lightRestorePromise) await lightRestorePromise;
   if (await isMasterOff()) return null;
   if (await appPaused()) return null;
   const stored = await workerTabIdStored();
@@ -3176,7 +3277,7 @@ async function ensureWorkerTab() {
   }
   const existing = (await api.tabs.query({})).find((t) => isIdleUrl(t.url) && isTabId(t.id));
   if (existing) {
-    await api.storage.session.set({ [APP_TAB_KEY]: existing.id });
+    await setWorkerTabId(existing.id);
     await applyWorkerTabState(existing.id);
     await keepWorkerInactive(existing.id);
     return existing.id;
@@ -3199,7 +3300,7 @@ async function ensureWorkerTab() {
     return null;
   }
   try { await api.tabs.update(tab.id, { muted: true, pinned: true, autoDiscardable: false }); } catch { /* ok */ }
-  await api.storage.session.set({ [APP_TAB_KEY]: tab.id });
+  await setWorkerTabId(tab.id);
   await applyWorkerBlockRules(tab.id);
   await keepWorkerInactive(tab.id);
   return tab.id;
@@ -3729,6 +3830,7 @@ async function collectLightRecordsForReload() {
     const title = cartavelinaTitle(t.title || prev.title).slice(0, 300);
     const rec = {
       url: original,
+      tabId: t.id,
       title,
       windowId: t.windowId,
       index: t.index,
@@ -3889,31 +3991,18 @@ async function listLightTabsInOrder() {
     .sort((a, b) => (a.windowId - b.windowId) || (a.index - b.index));
 }
 
-// Impronta del testo senza indirizzi né orologi: "3 minuti fa" che diventa "4 minuti fa" non è una novità.
-function paceSign(extraction) {
-  const text = JSON.stringify((extraction && extraction.blocks) || [], (k, v) => (k === "h" || k === "src" ? undefined : v))
-    .replace(/\d{1,2}[:.]\d{2}([:.]\d{2})?/g, "")
-    .replace(/\d+\s*(s|sec|second[oi]|m|min|minut[oi]|h|or[ae]|seconds?|minutes?|hours?)\b/gi, "");
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
-  return h.toString(36) + "." + text.length;
-}
-
-// Anche chi non si lascia leggere viene ritentato sempre più di rado.
 async function notePaceFail(url) {
   const map = await readMap(APP_PACE_KEY);
-  const prev = map[url] || { sign: "", every: 1 };
-  await writeMap(APP_PACE_KEY, { ...map, [url]: { ...prev, every: Math.min(appPaceMax, prev.every * 2), at: Date.now() } });
+  const prev = map[url];
+  const every = Math.min(appPaceMax, (prev?.at ? prev.every : 1) * 2);
+  await writeMap(APP_PACE_KEY, { ...map, [url]: { every, at: Date.now() } });
 }
 
-async function notePace(url, extraction) {
+async function notePace(url) {
   const map = await readMap(APP_PACE_KEY);
-  const sign = paceSign(extraction);
-  const prev = map[url];
-  const every = prev && prev.sign === sign ? Math.min(appPaceMax, prev.every * 2) : 1;
   const next = { ...map };
   delete next[url];
-  next[url] = { sign, every };
+  next[url] = { every: 1 };
   await writeMap(APP_PACE_KEY, next);
 }
 
@@ -3941,7 +4030,8 @@ async function buildRefreshRoundItems() {
     }
     if (!interval) continue;
     const own = (item.kind === "app" && pace[originalOfLight(tab)]) || {};
-    const every = Math.min(appPaceMax, own.every || 1);
+    // Nei dati vecchi solo i fallimenti hanno una data.
+    const every = own.at ? Math.min(appPaceMax, own.every || 1) : 1;
     const since = Math.max(last || 0, own.at || 0);
     // Mezzo giro di tolleranza: la lettura finisce sempre un po' dopo la sveglia.
     if (since && Date.now() - since < interval * (every - 0.5)) continue;
@@ -4090,7 +4180,7 @@ async function refreshOneAppNowSerial(tabId, force) {
     const r = visited.result || { ok: false, reason: "Aggiornamento non riuscito." };
     if (r.ok && r.extraction) {
       await saveAppExtraction(item, r.extraction);
-      await notePace(original, r.extraction).catch(() => {});
+      await notePace(original).catch(() => {});
       await clearLoginHit(tabId);
       await dropRecoverFirst(url);
       if (item.gmail) await noteGmailWorker(url, true);
@@ -4330,12 +4420,12 @@ async function onWorkerTabRemoved(tabId) {
   const stored = await workerTabIdStored();
   if (stored !== tabId) return;
   if (await isMasterOff()) {
-    await api.storage.session.remove(APP_TAB_KEY);
+    await setWorkerTabId(null);
     await applyWorkerBlockRules(null);
     return;
   }
   const apps = await listAppLightTabs();
-  await api.storage.session.remove(APP_TAB_KEY);
+  await setWorkerTabId(null);
   await applyWorkerBlockRules(null);
   if (!apps.length) return;
   await setAppPaused(true);
@@ -4494,7 +4584,7 @@ async function restoreLightForMaster(lightTabId) {
     }
     if (!restored) {
       try {
-        restored = await api.tabs.create({
+        restored = await createRestoredTab({
           url,
           windowId: tab.windowId,
           index: tab.index,
@@ -5062,7 +5152,14 @@ api.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === REFRESH_ALARM) refreshAlarmTick().catch(() => {});
 });
 
+api.tabs.onCreated.addListener((tab) => {
+  if (!isTabId(tab.id) || isIdleUrl(tab.pendingUrl || tab.url)) return;
+  const at = isWebUrl(tab.pendingUrl) || isWebUrl(tab.url) ? Date.now() : 0;
+  noteNewTab(tab.id, at, true).catch(() => {});
+});
+
 api.tabs.onRemoved.addListener((tabId) => {
+  withNewTabLock(() => api.storage.session.remove(newTabKey(tabId))).catch(() => {});
   cleanupLightTab(tabId).catch(() => {});
   clearLoginHold(tabId).catch(() => {});
   clearLoginHit(tabId).catch(() => {});
@@ -5071,6 +5168,7 @@ api.tabs.onRemoved.addListener((tabId) => {
   setHoldWake(tabId, false).catch(() => {});
   onWorkerTabRemoved(tabId).catch(() => {});
   scheduleListPrune();
+  if (!lightRestoreDone || closingWorkerTab) return;
   listAppLightTabs().then((apps) => {
     if (discardingWorkerTab) return null;
     if (!apps.length) return closeWorkerTab();
@@ -5081,13 +5179,14 @@ api.tabs.onRemoved.addListener((tabId) => {
 api.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   workerTabIdStored().then(async (stored) => {
     if (stored !== removedTabId || !isTabId(addedTabId)) return;
-    await api.storage.session.set({ [APP_TAB_KEY]: addedTabId });
+    await setWorkerTabId(addedTabId);
     await applyWorkerTabState(addedTabId);
   }).catch(() => {});
 });
 
 api.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url) {
+    if (isWebUrl(info.url)) noteNewTab(tabId, Date.now()).catch(() => {});
     clearRefusal(tabId).catch(() => {});
     clearChanging(tabId).catch(() => {});
     if (isLightUrl(info.url)) {
@@ -5307,12 +5406,14 @@ clearOldRefusals().catch(() => {});
 runQueued(() => recoverPendings()).catch(() => {});
 refreshBadge().catch(() => {});
 syncAutoAlarm().catch(() => {});
-restoreAndSyncLightTabs().catch(() => {});
-closeOrphanWorkerTabs().catch(() => {});
-setTimeout(() => { closeOrphanWorkerTabs().catch(() => {}); }, 800);
-setTimeout(() => {
-  closeOrphanWorkerTabs().catch(() => {}).finally(() => { restartOrphanWindowOpen = false; });
-}, 2500);
+restoreAndSyncLightTabs().catch(() => {}).then(async () => {
+  await closeOrphanWorkerTabs().catch(() => {});
+  await sleep(800);
+  await closeOrphanWorkerTabs().catch(() => {});
+  await sleep(1700);
+  await closeOrphanWorkerTabs().catch(() => {});
+  restartOrphanWindowOpen = false;
+});
 ensureRefreshAlarm().catch(() => {});
 wakeUnloadedLightTabs().catch(() => {});
 resumeMasterIfNeeded().catch(() => {});

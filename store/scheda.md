@@ -15,8 +15,8 @@ In una prova su un Chrome usato ogni giorno, con 14 schede aperte:
 È la media di due giri da 5 minuti, accesa e spenta, su un computer Linux il 27 dicembre 2026, con 7 altre estensioni messe in pausa (funzione facoltativa). I tuoi numeri saranno diversi: si risparmia di più con siti pesanti e molte schede.
 
 COME FUNZIONA
-• Una scheda diventa leggera quando passi a un'altra, o dopo un minuto che non la tocchi. Il tempo si cambia.
-• La copia si rilegge da sola, fino a una volta al minuto. Le novità compaiono in alto e il loro numero nel titolo della scheda.
+• L'alleggerimento automatico aspetta almeno cinque minuti dal primo indirizzo web di una scheda nuova. Poi la scheda diventa leggera quando passi a un'altra o dopo un minuto che non la tocchi. Quando riapri il sito da una copia, queste regole valgono subito. Il tempo di inattività si può cambiare.
+• Le copie si rileggono fino a una volta al minuto, app comprese. Se una lettura fallisce, Cartavelina riprova più di rado. Le novità compaiono in alto e il loro numero nel titolo della scheda.
 • "Apri il sito vero" riporta la pagina originale, con il testo che avevi lasciato nei moduli.
 • "Mai per questo sito" lascia un sito sempre normale.
 • "Spegni Cartavelina" riapre tutti i siti veri.
