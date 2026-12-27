@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const EXT = path.resolve(__dirname, "..", "extension");
+const EXT = process.env.EXT ? path.resolve(process.env.EXT) : path.resolve(__dirname, "..", "extension");
 const CHROME = "/opt/google/chrome/chrome";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

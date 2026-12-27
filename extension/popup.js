@@ -477,9 +477,10 @@ async function paintOthers() {
   const list = (await cartavelinaOthers.others()).sort((a, b) => a.name.localeCompare(b.name));
   const st = await cartavelinaOthers.read();
   const off = list.filter((e) => !e.enabled).length;
-  $("ext-box").hidden = !list.length;
-  $("ext-count").textContent = off ? off + (off === 1 ? " spenta" : " spente") + " su " + list.length : list.length + " accese";
-  $("stop-ext").checked = st.wanted;
+  const may = await cartavelinaOthers.allowed();
+  $("ext-box").hidden = may && !list.length;
+  $("ext-count").textContent = !may ? "" : off ? off + (off === 1 ? " spenta" : " spente") + " su " + list.length : list.length + " accese";
+  $("stop-ext").checked = may && st.wanted;
   $("ext-list").replaceChildren(...list.map((e) => {
     const li = document.createElement("li");
     const label = document.createElement("label");
@@ -508,10 +509,13 @@ async function paintOthers() {
   }));
 }
 
-$("stop-ext").addEventListener("change", () => {
-  api.storage.local.set({ stopExt: $("stop-ext").checked }).catch(() => {});
+$("stop-ext").addEventListener("change", async () => {
+  // La richiesta a Chrome deve partire subito dal clic.
+  const yes = $("stop-ext").checked && (await cartavelinaOthers.ask().catch(() => false));
+  await api.storage.local.set({ stopExt: yes }).catch(() => {});
+  await paintOthers().catch(() => {});
 });
-if (api.management) {
+if (api.management && api.management.onEnabled) {
   for (const ev of ["onEnabled", "onDisabled", "onInstalled", "onUninstalled"]) api.management[ev].addListener(() => paintOthers().catch(() => {}));
 }
 api.storage.onChanged.addListener((ch) => { if (ch.stopExt || ch.extKeep || ch.extStopped || ch.masterOff) paintOthers().catch(() => {}); });

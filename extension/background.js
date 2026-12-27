@@ -8,7 +8,7 @@ if (!globalThis.cartavelinaAuth && typeof importScripts === "function") {
 
 const api = globalThis.browser ?? chrome;
 const isFirefox = api.runtime.getURL("").startsWith("moz-extension:");
-const WORKER_VERSION = "0.7.5";
+const WORKER_VERSION = "0.8.0";
 cartavelinaOthers.watch();
 // Prova un sito alla volta: solo questi si alleggeriscono, gli altri restano veri. Lista vuota = tutti.
 const ONLY_SITES = []; // vuota = tutti i siti; "sito.it/pagina$" = solo quella pagina
@@ -456,6 +456,7 @@ function sendToHost(message) {
 
 function connect() {
   if (port) return; // never open a second port
+  if (!api.runtime.connectNative) return; // versione dello store: nessun programma locale
   let p;
   try {
     p = api.runtime.connectNative(HOST_NAME);
@@ -5030,7 +5031,16 @@ async function calmOpenTabs() {
   }
 }
 
-api.runtime.onInstalled.addListener(() => {
+// Versione dello store (senza "key"): alla prima installazione resta spenta finché non premi Comincia.
+async function firstWelcome(details) {
+  if (!details || details.reason !== "install" || api.runtime.getManifest().key) return;
+  await api.storage.local.set({ masterOff: true, stopExt: false });
+  await setMasterBadge().catch(() => {});
+  await api.tabs.create({ url: api.runtime.getURL("welcome.html") });
+}
+
+api.runtime.onInstalled.addListener((details) => {
+  firstWelcome(details).catch(() => {});
   calmOpenTabs().catch(() => {});
   connect();
   clearOldRefusals().catch(() => {});
@@ -5208,7 +5218,8 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (!isPopupSender(sender)) return false;
+  const fromWelcome = msg.cmd === "master_on" && isOwnSender(sender) && sender.url.startsWith(api.runtime.getURL("welcome.html"));
+  if (!isPopupSender(sender) && !fromWelcome) return false;
 
   if (msg.cmd === "list") {
     if (!port) connect();

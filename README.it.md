@@ -1,3 +1,5 @@
+<img src="store/logo/cartavelina.svg" width="96" align="right" alt="">
+
 # Cartavelina
 
 **Le tue schede, leggere come carta. Solo testo, sempre aggiornate.**
@@ -70,6 +72,8 @@ I siti esclusi, la scheda che stai usando, quelle con audio o una chiamata in co
 Serve Chrome 121 o più recente.
 
 ## Privacy
+
+Testo completo: [PRIVACY.md](PRIVACY.md).
 
 Non c'è nessun server. Il testo delle pagine e i moduli restano nella memoria del browser e non vengono scritti su disco. Password, codici e carte non vengono mai raccolti. Su disco restano le impostazioni, l'elenco delle copie aperte (indirizzo, titolo, posizione), impronte illeggibili per riconoscere le novità e un breve diario tecnico con i soli nomi dei siti.
 

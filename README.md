@@ -1,3 +1,5 @@
+<img src="store/logo/cartavelina.svg" width="96" align="right" alt="">
+
 # Cartavelina
 
 **Your tabs, light as tissue paper. Text only, always up to date.**
@@ -46,6 +48,8 @@ Chrome 121 or later. The manifest also has Firefox settings, but Firefox is not 
 
 There is an optional Rust program for Linux that suspends idle tabs and moves cold browser memory to swap. The extension does not need it. See [docs/design.md](docs/design.md).
 
+`python3 store/build.py` makes the Chrome Web Store package: same code, fewer permissions. That version stays off until you press the button on its welcome page, and leaves your other extensions alone unless you ask.
+
 ## Limits
 
 - Light pages are read-only.
@@ -55,6 +59,8 @@ There is an optional Rust program for Linux that suspends idle tabs and moves co
 - This is an early version.
 
 ## Privacy
+
+Full text: [PRIVACY.md](PRIVACY.md).
 
 There is no server and no tracking. Page text and form values stay in the browser's session memory and are never written to disk by the extension. Passwords, one-time codes and card data are never collected. Pages are refreshed from their own site, with the cookies you already have. The settings and the list of open light pages (address, title, position) are saved on disk.
 

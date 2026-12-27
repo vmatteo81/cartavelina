@@ -18,10 +18,18 @@
 
   // Solo estensioni che si possono spegnere: niente temi, app o estensioni imposte da un'azienda.
   async function others() {
-    if (!api.management) return [];
+    if (!(await allowed())) return [];
     const all = await api.management.getAll();
     return all.filter((e) => e.id !== api.runtime.id && e.type === "extension" && e.mayDisable && e.installType !== "admin");
   }
+
+  // Nella versione dello store il permesso si chiede solo a chi accende la funzione.
+  async function allowed() {
+    if (!api.management) return false;
+    return api.permissions ? api.permissions.contains({ permissions: ["management"] }) : true;
+  }
+
+  const ask = async () => (await allowed()) || api.permissions.request({ permissions: ["management"] });
 
   let chain = Promise.resolve();
   const inLine = (fn) => {
@@ -65,10 +73,17 @@
     await api.storage.local.set({ extKeep: [...st.keep, info.id], extStopped: st.stopped.filter((x) => x !== info.id) });
   }
 
-  function watch() {
-    if (!api.management) return;
+  let listening = false;
+  function listen() {
+    if (listening || !api.management || !api.management.onEnabled) return;
+    listening = true;
     api.management.onEnabled.addListener((info) => { inLine(() => doKeep(info, false)); });
     api.management.onInstalled.addListener((info) => { inLine(() => doKeep(info, true)); });
+  }
+
+  function watch() {
+    listen();
+    if (api.permissions) api.permissions.onAdded.addListener(() => { listen(); inLine(doApply); });
     api.storage.onChanged.addListener((ch, area) => {
       if (area !== "local") return;
       const moved = (k) => ch[k] && JSON.stringify(ch[k].oldValue) !== JSON.stringify(ch[k].newValue);
@@ -78,5 +93,5 @@
     api.runtime.onInstalled.addListener(() => { inLine(doApply); });
   }
 
-  root.cartavelinaOthers = { read, others, watch, apply: () => inLine(doApply) };
+  root.cartavelinaOthers = { read, others, watch, allowed, ask, apply: () => inLine(doApply) };
 })(typeof globalThis !== "undefined" ? globalThis : this);
