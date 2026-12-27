@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data: https: http:; connect-src 'self' http: https:; base-uri 'none'; form-action 'none'">
+<title></title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="light.css">
+<link rel="stylesheet" href="mail.css">
+</head>
+<body>
+  <header class="bar" id="bar" hidden>
+    <div class="bar-text">
+      <span class="bar-site" id="bar-site"></span>
+      <span class="bar-freed" id="bar-freed"></span>
+    </div>
+    <div class="bar-actions">
+      <button type="button" id="app-off" class="quiet" hidden>Non aggiornare questa app</button>
+      <button type="button" id="restore" class="primary">Apri il sito vero</button>
+      <button type="button" id="reopen" class="primary" hidden>Apri il sito vero</button>
+    </div>
+  </header>
+
+  <main class="column">
+    <section class="news" id="news" hidden>
+      <div class="news-head">
+        <h2 id="news-title">Novità</h2>
+        <button type="button" id="news-read">Letto</button>
+      </div>
+      <ol id="news-list"></ol>
+    </section>
+    <div class="top">
+      <div class="head" id="head" hidden>
+        <h1 id="title"></h1>
+        <p class="meta" id="meta"></p>
+      </div>
+      <div class="imgbar" id="imgbar" hidden>
+        <span id="img-count" class="muted"></span>
+        <button type="button" id="show-images" class="quiet">Mostra immagini</button>
+      </div>
+    </div>
+    <p class="notice" id="notice" hidden></p>
+    <div id="mail" hidden></div>
+    <div id="content"></div>
+    <p class="notice" id="truncated" hidden>Copia tagliata a 2 MB: il resto della pagina non è incluso.</p>
+  </main>
+
+  <script src="heal.js"></script>
+  <script src="auth.js"></script>
+  <script src="distill.js"></script>
+  <script src="arrange.js"></script>
+  <script src="readers.js"></script>
+  <script src="news.js"></script>
+  <script src="light.js"></script>
+</body>
+</html>

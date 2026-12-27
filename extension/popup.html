@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Cartavelina</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --fg: #1d1d1f; --muted: #6e6e73; --line: #e5e5ea;
+    --btn-bg: #0a66c2; --btn-fg: #ffffff; --soft: #f5f5f7; --warn: #b54708;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c;
+      --btn-bg: #0a84ff; --soft: #2c2c2e; --warn: #ffb340;
+    }
+  }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); }
+  body { width: 380px; box-sizing: border-box; padding: 12px; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  p { margin: 0; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  button {
+    padding: 6px 10px; border: 0; border-radius: 6px;
+    background: var(--btn-bg); color: var(--btn-fg); font: inherit; cursor: pointer; white-space: nowrap;
+  }
+  button.ghost { background: var(--soft); color: var(--fg); border: 1px solid var(--line); }
+  button.quiet { background: none; color: var(--muted); padding: 2px 0; font-size: 12px; text-decoration: underline; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  :focus-visible { outline: 2px solid var(--btn-bg); outline-offset: 2px; }
+  #master-off { margin-top: 10px; font-weight: 600; }
+  #master-left, #heal-msg { margin-top: 6px; color: var(--warn); font-size: 12px; }
+  #saved-box { margin: 14px 0 12px; }
+  #saved { font-size: 22px; font-weight: 650; line-height: 1.2; }
+  #saved-sub { margin-top: 3px; white-space: normal; }
+  #headline { margin-bottom: 8px; }
+  #headline:empty { display: none; }
+  .bulk { margin: 0 0 14px; }
+  .bulk button { width: 100%; }
+  .part { display: flex; justify-content: space-between; font-weight: 600; padding-bottom: 4px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  #tabs { max-height: 300px; overflow-y: auto; }
+  li { padding: 8px 0; border-top: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .info { flex: 1; min-width: 0; }
+  .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 12px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .weight { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .reason { color: var(--warn); font-size: 12px; margin-top: 4px; }
+  .why { white-space: normal; margin-top: 2px; }
+  .anyway { margin-top: 6px; }
+  .site-ctl { display: flex; gap: 14px; }
+  .empty { color: var(--muted); padding: 10px 0; }
+  details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+  summary { cursor: pointer; font-weight: 600; }
+  #auto-box label { display: flex; align-items: center; gap: 8px; }
+  #auto-box > * { margin-top: 8px; }
+  #auto-box .mins { display: flex; align-items: center; gap: 6px; }
+  #auto-box input[type="number"] { width: 3.6em; font: inherit; padding: 3px 6px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  #off-sites-title { margin-top: 12px; font-weight: 600; }
+  #off-sites li { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; }
+  .ext { display: flex; align-items: center; gap: 8px; }
+  .ext span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #ext-box > .ext { margin-top: 8px; }
+  #ext-list { max-height: 240px; overflow-y: auto; margin-top: 6px; }
+  #ext-list li { padding: 5px 0; }
+  summary .sub { margin-left: 6px; }
+  footer { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  footer p { margin: 2px 0; }
+  #note { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
+  #note.warn { color: var(--warn); }
+  #host { margin-top: 10px; }
+  #host button { width: 100%; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Cartavelina</h1>
+    <button id="master" type="button" class="ghost">Spegni Cartavelina</button>
+  </header>
+  <p id="master-off" hidden>Cartavelina è spenta: i siti sono aperti per davvero.</p>
+  <p id="master-left" hidden></p>
+  <p id="heal-msg" hidden></p>
+
+  <section id="saved-box">
+    <p id="saved" aria-live="polite">Caricamento…</p>
+    <p id="saved-sub" class="sub"></p>
+  </section>
+
+  <p id="headline"></p>
+  <div class="bulk"><button id="others" type="button" disabled>Alleggerisci tutte le altre</button></div>
+
+  <p class="part"><span>Schede</span><span class="sub" id="count"></span></p>
+  <ul id="tabs"></ul>
+  <p class="empty" id="empty" hidden>Nessuna scheda web aperta.</p>
+
+  <details id="settings">
+    <summary>Impostazioni</summary>
+    <div id="auto-box">
+      <label><input type="checkbox" id="auto"> Rendi leggere da sola tutte le schede</label>
+      <div class="mins"><label for="minutes">Se cambio scheda, o dopo</label> <input type="number" id="minutes" min="1" max="240" value="1"> minuti che non la tocco</div>
+      <div class="mins"><label for="refresh">Rileggi i siti ogni</label> <input type="number" id="refresh" min="0" max="240" value="1"> minuti</div>
+      <p class="hint">Le app che non cambiano vengono rilette più di rado, per non consumare processore. Con 0 le copie si rileggono solo quando le apri.</p>
+      <label><input type="checkbox" id="wake"> Quando apro una scheda leggera, riapri subito il sito vero</label>
+      <label><input type="checkbox" id="calm" checked> Ferma le animazioni quando non tocco la pagina</label>
+      <p class="hint">Fa risparmiare processore. Ripartono appena muovi il mouse.</p>
+    </div>
+    <p id="off-sites-title" hidden>Siti sempre normali</p>
+    <ul id="off-sites"></ul>
+  </details>
+
+  <details id="ext-box" hidden>
+    <summary>Altre estensioni <span class="sub" id="ext-count"></span></summary>
+    <label class="ext"><input type="checkbox" id="stop-ext" checked> Tienile spente mentre Cartavelina è accesa</label>
+    <p class="hint">Metti la spunta a quelle che vuoi tenere accese.</p>
+    <ul id="ext-list"></ul>
+  </details>
+
+  <footer>
+    <p id="measured" hidden></p>
+    <p id="last-round" hidden></p>
+  </footer>
+
+  <div id="host" hidden>
+    <button id="suspend" type="button" class="ghost">Sospendi ora le schede inattive</button>
+  </div>
+
+  <p id="note" aria-live="polite"></p>
+
+  <script src="heal.js"></script>
+  <script src="others.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

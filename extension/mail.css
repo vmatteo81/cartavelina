@@ -1,0 +1,35 @@
+/* Posta: una sola grafica per tutti i siti di email */
+.column.mailbox { max-width: none; margin: 0; }
+#content > .mails, #content > .mail-part, #content > .mail-empty { max-width: none; }
+.mail-top { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; margin: 0 0 14px; }
+.mail-top h1 { margin: 0; }
+.mail-top p { margin: 0; color: var(--muted); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+.mail-part { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 0; min-height: 34px; }
+.mail-part h2 { margin: 0; font-size: 0.9375rem; font-weight: 650; }
+.mail-part:first-of-type { margin-top: 0; }
+.mails { list-style: none; margin: 4px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.mails > li { margin: 0; border-bottom: 1px solid var(--line); }
+.mail {
+  box-sizing: border-box; width: 100%; display: grid; grid-template-columns: clamp(190px, 16vw, 280px) minmax(0, 1fr); column-gap: 20px; align-items: baseline;
+  padding: 10px 12px; border: 0; border-radius: 0; background: transparent; color: var(--fg);
+  font: inherit; font-size: 0.9375rem; line-height: 1.45; text-align: left; white-space: normal; cursor: pointer;
+}
+.mail.timed { grid-template-columns: 6rem clamp(190px, 16vw, 280px) minmax(0, 1fr); }
+.mail:hover { background: var(--soft); }
+.mail:focus-visible { outline-offset: -2px; }
+.mail span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail .subject { color: var(--fg); }
+.mail .preview { color: var(--muted); }
+.mail .preview::before { content: "  "; white-space: pre; }
+.mail time { color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mail.unread .from, .mail.unread .subject { font-weight: 650; }
+.mails.new .mail { background: var(--note-bg); color: var(--note-fg); }
+.mails.new .mail:hover { background: color-mix(in srgb, var(--note-bg) 88%, var(--fg)); }
+.mails.new .from, .mails.new .subject { font-weight: 650; color: inherit; }
+.mails.new .preview, .mails.new time { color: inherit; }
+.mail-empty { margin: 0; padding: 28px 12px; color: var(--muted); border-top: 1px solid var(--line); }
+@media (max-width: 720px) {
+  .mail { grid-template-columns: minmax(0, 1fr); row-gap: 1px; padding: 10px 8px; }
+  .mail .line { grid-column: 1 / -1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .mail.timed { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; }
+}

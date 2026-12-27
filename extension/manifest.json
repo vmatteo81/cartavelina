@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Cartavelina",
+  "version": "0.7.5",
+  "description": "Le tue schede, leggere come carta. Solo testo, sempre aggiornate.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1elQDX8hEQc5qL71Rt6tnrwcgxiXBUh3DfynykgvmPzXJST4NNH96HsScief8Ey3mvPY1FH3B+VS6s92QShJnYo8o40eOCy+oO2yMVi/j/hIyPz3QqzQEBiE7+f/rcIaHjvRxZuYLJ/s31yT0XW+x5szhUNjrYSaAs6n4QL+x+oWUsTsp8/bk8+SrBLvPjwSsEvRsOj/oMQ9BsKCCUrolfyUOsy1JucZfRPAdqQ8QHFJUNe5JSGA3VME408o/glQIgTf+yT+zGW/EH+7miKZ1camjNQD0K964BIIezE4Ca+AfZcl7+zLDow9TJag8xl+NWWDbKhcNWidxUxEZkBBTQIDAQAB",
+  "minimum_chrome_version": "121",
+  "browser_specific_settings": { "gecko": { "id": "cartavelina@local", "strict_min_version": "121.0" } },
+  "permissions": ["tabs", "nativeMessaging", "scripting", "alarms", "storage", "favicon", "declarativeNetRequest", "management"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "scripts": ["auth.js", "others.js", "background.js"] },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["calm.js"], "run_at": "document_idle" }],
+  "action": { "default_popup": "popup.html", "default_title": "Cartavelina" }
+}
