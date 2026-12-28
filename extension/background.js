@@ -8,7 +8,7 @@ if (!globalThis.cartavelinaAuth && typeof importScripts === "function") {
 
 const api = globalThis.browser ?? chrome;
 const isFirefox = api.runtime.getURL("").startsWith("moz-extension:");
-const WORKER_VERSION = "0.8.1";
+const WORKER_VERSION = "0.8.2";
 cartavelinaOthers.watch();
 // Prova un sito alla volta: solo questi si alleggeriscono, gli altri restano veri. Lista vuota = tutti.
 const ONLY_SITES = []; // vuota = tutti i siti; "sito.it/pagina$" = solo quella pagina
@@ -95,6 +95,10 @@ let visitEpoch = 0;
 let appVisitBusy = false;
 let appVisitChain = Promise.resolve();
 const appVisitByTab = new Map();
+const restoringOrigins = new Map();
+let activeAppVisit = null;
+const APP_VISIT_SKIPPED = { ok: true, skipped: true };
+const RESTORE_IDLE_MS = 1500;
 let closingWorkerTab = false;
 let discardingWorkerTab = false;
 const HEAL_GAP_MS = 10 * 60 * 1000;
@@ -2281,13 +2285,28 @@ function noteNewTab(tabId, at, created = false) {
   });
 }
 
-function createRestoredTab(spec) {
-  return withNewTabLock(async () => {
-    // onCreated passa dopo che la scheda è stata segnata come ripristinata.
-    const tab = await api.tabs.create(spec);
-    await api.storage.session.set({ [newTabKey(tab.id)]: -1 }).catch(() => {});
-    return tab;
-  });
+async function createRestoredTab(spec) {
+  const origin = new URL(spec.url).origin;
+  restoringOrigins.set(origin, (restoringOrigins.get(origin) || 0) + 1);
+  try {
+    const visit = activeAppVisit;
+    if (visit && visit.origin === origin) {
+      visit.cancel();
+      if (visit.navigating) {
+        await withTimeout(idleForRestore(visit), RESTORE_IDLE_MS).catch(() => {});
+      }
+    }
+    return await withNewTabLock(async () => {
+      // onCreated passa dopo che la scheda è stata segnata come ripristinata.
+      const tab = await api.tabs.create(spec);
+      await api.storage.session.set({ [newTabKey(tab.id)]: -1 }).catch(() => {});
+      return tab;
+    });
+  } finally {
+    const remaining = restoringOrigins.get(origin) - 1;
+    if (remaining) restoringOrigins.set(origin, remaining);
+    else restoringOrigins.delete(origin);
+  }
 }
 
 async function newTabProtected(tabId, now) {
@@ -3306,7 +3325,26 @@ async function ensureWorkerTab() {
   return tab.id;
 }
 
-async function parkWorkerTab(tabId) {
+async function moveWorkerToIdle(tabId) {
+  const started = Date.now();
+  try {
+    await withTimeout(api.tabs.update(tabId, { url: IDLE_PREFIX, muted: true }), IDLE_WAIT_MS);
+  } catch {
+    // La scheda può essere già chiusa o l'aggiornamento troppo lento.
+  }
+  return waitIdleComplete(tabId, IDLE_WAIT_MS - (Date.now() - started));
+}
+
+async function idleForRestore(visit) {
+  // Condividi la navigazione con il parcheggio, anche se la visita è ancora in corso.
+  if (!visit.recreating) {
+    const tab = await (visit.idle ||= moveWorkerToIdle(visit.workerId));
+    if (!tab || (isIdleUrl(tab.url) && (tab.status === "complete" || tab.discarded))) return;
+  }
+  await waitIdleComplete(visit.workerId, RESTORE_IDLE_MS);
+}
+
+async function parkWorkerTab(tabId, visit) {
   if (!isTabId(tabId) || !(await tabExists(tabId))) {
     await clearWorkerVisit();
     return null;
@@ -3317,12 +3355,9 @@ async function parkWorkerTab(tabId) {
     return null;
   }
   if (!(tab.discarded && isIdleUrl(tab.url))) {
-    try {
-      await withTimeout(api.tabs.update(tabId, { url: IDLE_PREFIX, muted: true }), IDLE_WAIT_MS);
-    } catch {
-      // La scheda può essere già chiusa o l'aggiornamento troppo lento.
-    }
-    tab = await waitIdleComplete(tabId, IDLE_WAIT_MS);
+    tab = visit?.workerId === tabId
+      ? await (visit.idle ||= moveWorkerToIdle(tabId))
+      : await moveWorkerToIdle(tabId);
     if (!tab) {
       await clearWorkerVisit();
       return null;
@@ -3349,8 +3384,7 @@ async function userHasRealSite(url) {
   return tabs.some((t) => {
     if (!isTabId(t.id) || t.id === workerId) return false;
     if (t.pinned && t.mutedInfo && t.mutedInfo.muted) return false;
-    if (!isWebUrl(t.url) || isLightUrl(t.url) || isIdleUrl(t.url)) return false;
-    return sameAddress(t.url, url);
+    return sameAddress(t.url, url) || sameAddress(t.pendingUrl, url);
   });
 }
 
@@ -3406,27 +3440,30 @@ async function notifyLight(tabId, msg) {
   }
 }
 
-async function visitAppOnceLimited(workerId, item) {
+async function visitAppOnceLimited(visit, item, skipped) {
   try {
-    const result = await withTimeout(visitAppOnce(workerId, item), VISIT_HARD_MS);
-    return { result, workerId: (await workerTabIdStored()) || workerId };
+    return await withTimeout(Promise.race([skipped, visitAppOnce(visit, item)]), VISIT_HARD_MS);
   } catch {
-    const next = await recreateWorkerTab(workerId);
-    return { result: { ok: false, reason: "Il sito non si è caricato in tempo." }, workerId: next };
+    if (visit.cancelled) return APP_VISIT_SKIPPED;
+    visit.stopped = true;
+    visit.recreating = true;
+    await withTimeout(recreateWorkerTab(visit.workerId), APP_TURN_MS + 1000 - VISIT_HARD_MS).catch(() => {});
+    return { ok: false, reason: "Il sito non si è caricato in tempo." };
   }
 }
 
-async function parkWorkerTabLimited(tabId) {
+async function parkWorkerTabLimited(tabId, visit) {
   try {
-    return await withTimeout(parkWorkerTab(tabId), IDLE_WAIT_MS + DISCARD_HARD_MS + 1000);
+    return await withTimeout(parkWorkerTab(tabId, visit), IDLE_WAIT_MS + DISCARD_HARD_MS + 1000);
   } catch {
     return recreateWorkerTab(tabId);
   }
 }
 
-async function visitAppOnce(workerId, item) {
+async function visitAppOnce(visit, item) {
+  const workerId = visit.workerId;
   const url = item.url;
-  const host = hostOf(url);
+  if (restoringOrigins.has(visit.origin)) return APP_VISIT_SKIPPED;
   if (await readAppBlock(url)) {
     return { ok: false, reason: await readAppBlock(url), blocked: true };
   }
@@ -3440,16 +3477,22 @@ async function visitAppOnce(workerId, item) {
   await writeAppLast(url);
   const epoch = visitEpoch;
   const beforeVisit = await api.tabs.get(workerId).catch(() => null);
+  if (visit.stopped) return APP_VISIT_SKIPPED;
   await rememberWorkerVisit(beforeVisit, url);
+  // Il controllo e l'avvio della navigazione devono restare nello stesso turno.
+  if (visit.stopped || restoringOrigins.has(visit.origin)) return APP_VISIT_SKIPPED;
+  visit.navigating = true;
   try {
     await api.tabs.update(workerId, { url, muted: true });
   } catch {
     return { ok: false, reason: "Non riesco ad aprire l'app." };
   }
+  if (visit.stopped) return APP_VISIT_SKIPPED;
   await keepWorkerInactive(workerId);
   const started = Date.now();
   let loaded = null;
   while (Date.now() - started < appMaxMs) {
+    if (visit.stopped) return APP_VISIT_SKIPPED;
     if (epoch !== visitEpoch || (await isMasterOff())) {
       return { ok: false, reason: "Aggiornamento interrotto." };
     }
@@ -3468,6 +3511,7 @@ async function visitAppOnce(workerId, item) {
     return { ok: false, reason: "Il sito non si è caricato." };
   }
   const prevEntry = await entryOfLightTab(item.tabId);
+  if (visit.stopped) return APP_VISIT_SKIPPED;
   const prevChars = entryTextChars(prevEntry);
   const prevWasLogin = Boolean(
     globalThis.cartavelinaAuth &&
@@ -3475,6 +3519,7 @@ async function visitAppOnce(workerId, item) {
   );
   if (!sameVisitHost(loaded.url, url)) {
     const auth = classifyTabAuth(await runInTab(workerId, inspectLoginInPage).catch(() => null), url, prevWasLogin);
+    if (visit.stopped) return APP_VISIT_SKIPPED;
     if (urlLooksLogin(loaded.url) || auth.login) {
       const hit = await noteLoginHit(item.tabId, "login");
       return { ok: false, reason: "Accesso scaduto.", login: true, wait: hit.wait, confirmed: hit.confirmed, retryMs: hit.retryMs };
@@ -3492,12 +3537,15 @@ async function visitAppOnce(workerId, item) {
   let prev = null;
   let stableSince = 0;
   while (Date.now() - started < appMaxMs) {
+    if (visit.stopped) return APP_VISIT_SKIPPED;
     if (epoch !== visitEpoch || (await isMasterOff())) {
       return { ok: false, reason: "Aggiornamento interrotto." };
     }
     const nowTab = await api.tabs.get(workerId).catch(() => null);
     if (!nowTab) return { ok: false, reason: "La scheda di lavoro si è chiusa." };
+    if (visit.stopped) return APP_VISIT_SKIPPED;
     await keepWorkerInactive(workerId);
+    if (visit.stopped) return APP_VISIT_SKIPPED;
     let len = 0;
     try {
       len = (await runInTab(workerId, pageTextLen)) || 0;
@@ -3505,6 +3553,7 @@ async function visitAppOnce(workerId, item) {
       await sleep(200);
       continue;
     }
+    if (visit.stopped) return APP_VISIT_SKIPPED;
     let auth = { login: false, challenge: false };
     try {
       const info = await runInTab(workerId, inspectLoginInPage);
@@ -3512,6 +3561,7 @@ async function visitAppOnce(workerId, item) {
     } catch {
       auth = { login: false, challenge: false };
     }
+    if (visit.stopped) return APP_VISIT_SKIPPED;
     if (auth.login) {
       const hit = await noteLoginHit(item.tabId, "login");
       return { ok: false, reason: "Accesso scaduto.", login: true, wait: hit.wait, confirmed: hit.confirmed, retryMs: hit.retryMs };
@@ -3532,6 +3582,7 @@ async function visitAppOnce(workerId, item) {
     prev = len;
     await sleep(200);
   }
+  if (visit.stopped) return APP_VISIT_SKIPPED;
   let extraction;
   try {
     extraction = await distillTab(workerId, Boolean(prevEntry && prevEntry.appCopy));
@@ -3539,6 +3590,7 @@ async function visitAppOnce(workerId, item) {
     extraction = null;
   }
   const now = await api.tabs.get(workerId).catch(() => null);
+  if (visit.stopped) return APP_VISIT_SKIPPED;
   if (!now || !appVisitLanded(now.url, url)) {
     return { ok: false, reason: "Non riesco a leggere l'app." };
   }
@@ -4167,24 +4219,30 @@ async function refreshOneAppNowSerial(tabId, force) {
   if (force) appGapMs = 0;
   appRoundBusy = true;
   appVisitBusy = true;
+  let visit = null;
   try {
     traceStep("prendo la scheda di lavoro", hostOf(url));
-    let workerId = await ensureWorkerTab();
+    const workerId = await ensureWorkerTab();
     if (!workerId) return { ok: false, reason: "Scheda di lavoro non disponibile." };
     traceStep("visito", hostOf(url));
-    const visited = await withTimeout(visitAppOnceLimited(workerId, item), APP_TURN_MS + 1000).catch(() => ({
-      result: { ok: false, reason: "Il sito non si è caricato in tempo." },
-      workerId,
-    }));
-    if (isTabId(visited.workerId)) workerId = visited.workerId;
-    const r = visited.result || { ok: false, reason: "Aggiornamento non riuscito." };
+    visit = { workerId, origin: new URL(url).origin };
+    const skipped = new Promise((resolve) => {
+      visit.cancel = () => {
+        visit.cancelled = true;
+        visit.stopped = true;
+        resolve(APP_VISIT_SKIPPED);
+      };
+    });
+    activeAppVisit = visit;
+    const read = await visitAppOnceLimited(visit, item, skipped);
+    const r = visit.cancelled ? APP_VISIT_SKIPPED : read;
     if (r.ok && r.extraction) {
       await saveAppExtraction(item, r.extraction);
       await notePace(original).catch(() => {});
       await clearLoginHit(tabId);
       await dropRecoverFirst(url);
       if (item.gmail) await noteGmailWorker(url, true);
-    } else {
+    } else if (!r.ok) {
       if (item.gmail) await noteGmailWorker(url, false);
       if (r.login || r.challenge) {
         await notifyLight(tabId, { cmd: "login_wait", retryMs: r.retryMs || loginConfirmMs, kind: r.challenge ? "challenge" : "login" });
@@ -4192,19 +4250,21 @@ async function refreshOneAppNowSerial(tabId, force) {
         await notifyLight(tabId, { cmd: "app_blocked", reason: r.reason });
       } else if (!r.wait && !r.skipped) await notePaceFail(original).catch(() => {});
     }
-    traceStep("parcheggio", hostOf(url));
-    const parked = await parkWorkerTabLimited(workerId);
-    if (isTabId(parked)) workerId = parked;
     refreshTurnVisited.add(tabId);
     return r.ok && r.extraction ? { ok: true, extraction: r.extraction } : r;
   } finally {
     appGapMs = prevGap;
-    appRoundBusy = false;
-    appVisitBusy = false;
-    const id = await workerTabIdStored();
-    if (id) await parkWorkerTabLimited(id);
-    const apps = await listAppLightTabs();
-    if (!apps.length) await closeWorkerTab();
+    try {
+      traceStep("parcheggio", hostOf(url));
+      const id = await workerTabIdStored();
+      if (id) await parkWorkerTabLimited(id, visit);
+      const apps = await listAppLightTabs();
+      if (!apps.length) await closeWorkerTab();
+    } finally {
+      if (activeAppVisit === visit) activeAppVisit = null;
+      appRoundBusy = false;
+      appVisitBusy = false;
+    }
   }
 }
 

@@ -46,12 +46,10 @@ const TEXT = "Questo paragrafo racconta una storia abbastanza lunga da poter all
       lastReadOfLight = async (tab) => Date.now() - (minute - (readAt[originalOfLight(tab)] || 0)) * 60000 - 500;
       const real = notePace;
       notePace = async (url) => { readAt[url] = minute; return real(url); };
-      const visit = visitAppOnceLimited;
-      visitAppOnceLimited = async (id, item) => {
-        if (minute === 4 && item.url.endsWith("/orologio")) {
-          return { workerId: id, result: { ok: false, reason: "Lettura fallita" } };
-        }
-        return visit(id, item);
+      const realVisit = visitAppOnceLimited;
+      visitAppOnceLimited = async (visit, item, skipped) => {
+        if (minute === 4 && item.url.endsWith("/orologio")) return { ok: false, reason: "Lettura fallita" };
+        return realVisit(visit, item, skipped);
       };
     })()`);
     const urls = Object.keys(news).map((p) => base + p);
