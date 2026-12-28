@@ -46,6 +46,16 @@ The interface is in Italian for now.
 
 Chrome 121 or later. The manifest also has Firefox settings, but Firefox is not tested.
 
+### Updating
+
+Cartavelina does not tell you when a new version is out, so check this page now and then. Your version number is in `chrome://extensions`.
+
+1. Download the project again and replace the files **in the same folder** as before. If you used `git clone`, run `git pull`.
+2. Wait a few minutes: Cartavelina notices the new files, reloads itself and reopens the light pages.
+3. Check in `chrome://extensions` that the number has changed. If it has not, press Cartavelina's reload button on that page.
+
+Do not remove the extension to update it: you would lose your settings.
+
 There is an optional Rust program for Linux that suspends idle tabs and moves cold browser memory to swap. The extension does not need it. See [docs/design.md](docs/design.md).
 
 `python3 store/build.py` makes the Chrome Web Store package: same code, fewer permissions. That version stays off until you press the button on its welcome page, and leaves your other extensions alone unless you ask.

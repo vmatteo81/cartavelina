@@ -71,6 +71,16 @@ I siti esclusi, la scheda che stai usando, quelle con audio o una chiamata in co
 
 Serve Chrome 121 o più recente.
 
+## Come aggiornare
+
+Cartavelina non ti avvisa quando esce una versione nuova: controlla ogni tanto questa pagina. Il numero della tua versione è in `chrome://extensions`.
+
+1. Scarica di nuovo il progetto e sostituisci i file **nella stessa cartella** di prima. Se hai usato `git clone`, basta `git pull`.
+2. Aspetta qualche minuto: Cartavelina si accorge dei file nuovi, si ricarica da sola e riapre le copie leggere.
+3. Controlla in `chrome://extensions` che il numero sia cambiato. Se è rimasto quello vecchio, premi il pulsante di ricarica di Cartavelina in quella pagina.
+
+Non rimuovere l'estensione per aggiornarla: perderesti le impostazioni.
+
 ## Privacy
 
 Testo completo: [PRIVACY.md](PRIVACY.md).
