@@ -361,6 +361,7 @@
       lines.sort((a, b) => a.y - b.y);
       const [first, ...rest] = lines;
       const cells = [];
+      let writer = "";
       const join = (leaves) => leaves.map((leaf, i) => {
         const prev = leaves[i - 1];
         const gap = prev && leaf.rect.left - prev.rect.right > 1;
@@ -393,9 +394,23 @@
             cells[name] += " (" + clean(lastLine.pop().text) + ")";
           }
         }
+        if (name && cells.length === 2) {
+          // Il separatore ha un elemento proprio, anche quando il nome contiene emoji.
+          const leaves = rest[0].leaves;
+          const colon = leaves.findIndex((leaf, i) => i > 0 && /^\s*:/.test(leaf.text) &&
+            leaves.slice(0, i).every((part) => part.el !== leaf.el));
+          if (colon > 0) {
+            const candidate = clean(join(leaves.slice(0, colon)));
+            if (candidate && candidate.length <= 60) {
+              writer = candidate;
+              leaves.splice(0, colon);
+              leaves[0].text = leaves[0].text.replace(/^\s*:/, "");
+            }
+          }
+        }
         cells.push(rest.map((line) => join(line.leaves)).join(" "));
       }
-      return cells.map((t) => clean(t).slice(0, 300));
+      return cells.map((t, i) => clean(t).slice(0, 300) + (i === 1 && writer ? "\n" + writer : ""));
     }
 
     function emitAriaRows(node, out) {

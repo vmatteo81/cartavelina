@@ -180,7 +180,12 @@
           parent.append(table);
         }
         const tr = make("tr");
-        for (const cell of b.c) tr.append(make("td", null, cell));
+        for (const cell of b.c) {
+          const line = cell.indexOf("\n");
+          const td = make("td", null, line < 0 ? cell : cell.slice(0, line));
+          if (line >= 0) td.append(make("span", "row-writer", cell.slice(line)));
+          tr.append(td);
+        }
         stamp(tr, blockKey(b));
         table.append(tr);
         tableKey += blockKey(b);

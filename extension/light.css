@@ -101,6 +101,7 @@ pre { overflow-x: auto; padding: 12px 14px; background: var(--soft); border-radi
 code { font: 0.92em ui-monospace, "Noto Sans Mono", monospace; }
 table { border-collapse: collapse; margin: 0 0 20px; max-width: 100%; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 td { border-bottom: 1px solid var(--line); padding: 7px 20px 7px 0; vertical-align: top; }
+.row-writer { display: block; color: var(--muted); font-size: 0.9em; }
 details { margin: 0 0 14px; }
 summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; padding: 4px 0; }
 
