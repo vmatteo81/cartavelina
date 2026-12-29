@@ -410,7 +410,7 @@
         }
         cells.push(rest.map((line) => join(line.leaves)).join(" "));
       }
-      return cells.map((t, i) => clean(t).slice(0, 300) + (i === 1 && writer ? "\n" + writer : ""));
+      return cells.map((t, i) => (i === 1 && writer ? writer + "\n" : "") + clean(t).slice(0, 300));
     }
 
     function emitAriaRows(node, out) {

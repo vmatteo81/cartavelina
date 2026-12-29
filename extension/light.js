@@ -183,7 +183,7 @@
         for (const cell of b.c) {
           const line = cell.indexOf("\n");
           const td = make("td", null, line < 0 ? cell : cell.slice(0, line));
-          if (line >= 0) td.append(make("span", "row-writer", cell.slice(line)));
+          if (line >= 0) td.append(make("span", "row-group", cell.slice(line)));
           tr.append(td);
         }
         stamp(tr, blockKey(b));

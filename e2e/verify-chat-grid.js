@@ -59,15 +59,15 @@ const plain = `<!doctype html><meta charset="utf-8"><title>Scorte</title><main><
     const cells = `[...document.querySelectorAll("#content table tr")].map((r) => [...r.cells].map((c) => c.textContent))`;
     const expected = () => [
       [aged ? "Ieri" : "12:39", "Leda", "🤣"],
-      [aged ? "domenica" : "11:24", (aged ? "Laboratorio" : "Laboratorio (3)") + "\n" + writer, message],
+      [aged ? "domenica" : "11:24", writer + "\n" + (aged ? "Laboratorio" : "Laboratorio (3)"), message],
       [aged ? "lunedì" : "10:12", aged ? "Timo 😜" : "Timo 😜 (2)", preview.replace(/\s+/g, " ").trim().slice(0, 300)],
       ["10:00", "Iride", "Nota: portare le chiavi"],
-      ["09:48", "Squadra\n~Ada 😜", ""],
+      ["09:48", "~Ada 😜\nSquadra", ""],
     ];
     const chat = await open("/chat");
     check("conversazioni in ordine visivo", await chat(cells), expected());
     check("tre celle per conversazione", await chat(`[...document.querySelectorAll("#content table tr")].map((r) => r.cells.length)`), [3, 3, 3, 3, 3]);
-    check("gruppo e autore su due righe nella stessa cella", await chat(`document.querySelectorAll("#content table tr")[1].cells[1].innerText.split("\\n")`), ["Laboratorio (3)", "~Nilo"]);
+    check("autore e gruppo su due righe nella stessa cella", await chat(`document.querySelectorAll("#content table tr")[1].cells[1].innerText.split("\\n")`), ["~Nilo", "Laboratorio (3)"]);
     const outside = `(() => {
       const content = document.querySelector("#content").cloneNode(true);
       content.querySelectorAll("table").forEach((table) => table.remove());
@@ -85,7 +85,7 @@ const plain = `<!doctype html><meta charset="utf-8"><title>Scorte</title><main><
     for (let i = 0; i < 3; i++) await chat("forceRefresh()");
     check("conversazione aggiornata", await chat(cells), expected());
     check("messaggio nuovo in novità", await chat(newsHidden), false);
-    check("gruppo e autore separati nelle novità", await chat(`document.querySelector("#news-list").textContent.includes("Laboratorio ~Mira Adesivo domenica")`), true);
+    check("autore e gruppo separati nelle novità", await chat(`document.querySelector("#news-list").textContent.includes("~Mira Laboratorio Adesivo domenica")`), true);
     check("solo il titolo fuori dalla tabella dopo l’aggiornamento", await chat(outside), "Conversazioni");
     const table = await open("/scorte");
     check("tabella ARIA con tre celle", await table(cells), [["Nome breve", "Colore", "Pezzi"], ["Iride", "", "12"]]);
