@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cartavelina",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Le tue schede, leggere come carta. Solo testo, sempre aggiornate.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1elQDX8hEQc5qL71Rt6tnrwcgxiXBUh3DfynykgvmPzXJST4NNH96HsScief8Ey3mvPY1FH3B+VS6s92QShJnYo8o40eOCy+oO2yMVi/j/hIyPz3QqzQEBiE7+f/rcIaHjvRxZuYLJ/s31yT0XW+x5szhUNjrYSaAs6n4QL+x+oWUsTsp8/bk8+SrBLvPjwSsEvRsOj/oMQ9BsKCCUrolfyUOsy1JucZfRPAdqQ8QHFJUNe5JSGA3VME408o/glQIgTf+yT+zGW/EH+7miKZ1camjNQD0K964BIIezE4Ca+AfZcl7+zLDow9TJag8xl+NWWDbKhcNWidxUxEZkBBTQIDAQAB",
   "minimum_chrome_version": "121",

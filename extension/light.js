@@ -456,9 +456,11 @@
 
   function normalizeNewsLine(s) {
     return String(s || "")
+      .replace(/^\s*(?:oggi|ieri|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica|today|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?=\s|$)/i, " ")
       .replace(/\b\d{1,2}[:.]\d{2}(?::\d{2})?\b/g, " ")
       .replace(/\b\d{1,2}\s*[\/.\-]\s*\d{1,2}(?:\s*[\/.\-]\s*\d{2,4})?\b/g, " ")
       .replace(/\d+/g, " ")
+      .replace(/\(\s*\)/g, " ")
       .replace(/\s+/g, " ")
       .trim()
       .toLowerCase();

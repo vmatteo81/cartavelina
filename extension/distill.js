@@ -24,6 +24,9 @@
     "FONT", "WBR",
   ]);
   const TEXT_BLOCK_TAGS = new Set(["P", "LI", "DT", "DD", "BLOCKQUOTE", "FIGCAPTION", "CAPTION", "SUMMARY"]);
+  const ARIA_TABLE = "[role=grid],[role=treegrid],[role=table]";
+  const ARIA_ROW = "[role=row]";
+  const ARIA_CELL = "[role=gridcell],[role=cell],[role=columnheader],[role=rowheader]";
   const HEADING_LEVEL = { H1: 1, H2: 2, H3: 3, H4: 4, H5: 5, H6: 6 };
   const BLOCK_SELECTOR =
     "p,div,ul,ol,li,h1,h2,h3,h4,h5,h6,table,tr,blockquote,pre,section,article,figure,dl,dt,dd,main,header";
@@ -32,6 +35,7 @@
   function distillDocument(doc, pageUrl) {
     const MIN = MIN_TEXT_CHARS;
     let imageCount = 0;
+    let hasAriaRows = false;
     const live = Boolean(doc && doc.defaultView && typeof document !== "undefined" && doc === document);
     const baseUrl = pageUrl || (doc && doc.baseURI) || "";
     const view = live ? doc.defaultView : null;
@@ -307,6 +311,116 @@
       }
     }
 
+    function ariaRowCells(row) {
+      const range = doc.createRange();
+      const lines = [];
+      const groups = [];
+      function add(text, rect, cell, el) {
+        if (!rect || !rect.width || !rect.height) return;
+        const y = (rect.top + rect.bottom) / 2;
+        let line = lines.find((l) => y >= l.rect.top && y <= l.rect.bottom &&
+          l.y >= rect.top && l.y <= rect.bottom);
+        if (!line) {
+          line = { y, rect, leaves: [] };
+          lines.push(line);
+        }
+        const leaf = { text, rect, el };
+        line.leaves.push(leaf);
+        if (cell) cell.push(leaf);
+        else groups.push([leaf]);
+      }
+
+      function walk(el, cell) {
+        for (const n of el.childNodes) {
+          if (n.nodeType === 3 && clean(n.nodeValue)) {
+            range.selectNodeContents(n);
+            // Un frammento basta: le anteprime possono andare a capo anche sotto il ritaglio.
+            const rect = Array.from(range.getClientRects()).find((r) => r.width && r.height);
+            add(n.nodeValue, rect, cell, el);
+          }
+          if (n.nodeType !== 1) continue;
+          if (n.tagName === "IMG") {
+            const alt = clean(n.getAttribute("alt"));
+            if (alt.length <= 16 && !/[\p{L}\p{N}]/u.test(alt) &&
+                /[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u20e3]/u.test(alt) &&
+                !n.hidden && view.getComputedStyle(n).visibility === "visible") {
+              add(alt, n.getBoundingClientRect(), cell, n);
+            }
+          } else if (!n.matches(ARIA_TABLE + "," + ARIA_ROW + ",table") && !skipEl(n)) {
+            let outer = cell;
+            if (!outer && n.matches(ARIA_CELL)) {
+              outer = [];
+              groups.push(outer);
+            }
+            walk(n, outer);
+          }
+        }
+      }
+      walk(row, null);
+      if (!lines.length) return [];
+      lines.sort((a, b) => a.y - b.y);
+      const [first, ...rest] = lines;
+      const cells = [];
+      const join = (leaves) => leaves.map((leaf, i) => {
+        const prev = leaves[i - 1];
+        const gap = prev && leaf.rect.left - prev.rect.right > 1;
+        return (gap && !/^\s*[:;,.!?]/.test(leaf.text) ? " " : "") + leaf.text;
+      }).join("");
+      if (!rest.length) {
+        cells.push(...(groups.length > 1 ? groups.map(join) : first.leaves.map((l) => l.text)));
+      } else {
+        const byContainer = new Map();
+        for (const leaf of first.leaves) {
+          const container = leaf.el.tagName === "IMG" ? leaf.el.parentElement : leaf.el;
+          if (!byContainer.has(container)) byContainer.set(container, []);
+          byContainer.get(container).push(leaf);
+        }
+        for (const leaves of byContainer.values()) cells.push(clean(join(leaves)));
+        const name = cells.length > 1 && cells[cells.length - 1].length <= 16 ? 1 : 0;
+        if (name) cells.unshift(cells.pop());
+        const lastLine = rest[rest.length - 1].leaves;
+        const badge = lastLine[lastLine.length - 1];
+        const previous = lastLine[lastLine.length - 2];
+        if (previous && /^\d+$/.test(clean(badge.text))) {
+          let right = previous.rect.right;
+          // Il testo ritagliato può avere un rettangolo più largo dello spazio visibile.
+          for (let el = previous.el; el !== row && badge.rect.left - right < 8; el = el.parentElement) {
+            if (view.getComputedStyle(el).overflowX !== "visible") {
+              right = Math.min(right, el.getBoundingClientRect().right);
+            }
+          }
+          if (badge.rect.left - right >= 8) {
+            cells[name] += " (" + clean(lastLine.pop().text) + ")";
+          }
+        }
+        cells.push(rest.map((line) => join(line.leaves)).join(" "));
+      }
+      return cells.map((t) => clean(t).slice(0, 300));
+    }
+
+    function emitAriaRows(node, out) {
+      if (!live || node.tagName === "TABLE" || !node.matches(ARIA_TABLE)) return false;
+      const rows = [];
+      for (const row of node.querySelectorAll(ARIA_ROW)) {
+        if (row.closest(ARIA_TABLE + ",table") !== node) continue;
+        let el = row;
+        while (el !== node && !skipEl(el)) el = el.parentElement;
+        if (el !== node) continue;
+        const rect = row.getBoundingClientRect();
+        if (rect.height && rect.width) rows.push({ row, top: rect.top });
+      }
+      if (rows.length < 2) return false;
+      rows.sort((a, b) => a.top - b.top);
+      const before = out.length;
+      for (const { row } of rows) {
+        const cells = ariaRowCells(row);
+        if (cells.length) out.push({ k: "row", c: cells });
+      }
+      if (out.length === before) return false;
+      hasAriaRows = true;
+      return true;
+    }
+
     const NUM = /^[-+−–]?\s*[$€£¥]?\s*\d[\d.,\s]*\s*(%|[$€£¥]|[KMBT]\s+\p{L}{1,8}|\p{L}{1,4})?$/iu;
 
     // I pezzi di testo di un riquadro, uno per elemento che ha testo suo.
@@ -399,6 +513,7 @@
     }
 
     function walkChildren(node, ctx, out, onlyBlocks) {
+      if (emitAriaRows(node, out)) return;
       if (!onlyBlocks && emitRepeated(node, out)) return;
       const apart = sideBySide(node);
       const linkList = node.childElementCount > 2 && Array.from(node.childNodes).every((n) => (n.nodeType === 1 ? n.tagName === "A" : n.nodeType !== 3 || !n.nodeValue.trim()));
@@ -768,6 +883,7 @@
 
     function extract(root) {
       imageCount = 0;
+      hasAriaRows = false;
       const out = [];
       walkChildren(root, {}, out, false);
       return out;
@@ -787,7 +903,7 @@
     if (charsOf(blocks) < MIN && root !== doc.body) blocks = extract(doc.body);
 
     let chars = charsOf(blocks);
-    if (chars < MIN) {
+    if (chars < MIN && !hasAriaRows) {
       const appBlocks = extractAppText();
       const appChars = charsOf(appBlocks);
       if (appChars >= chars) {
@@ -795,10 +911,8 @@
         chars = appChars;
       }
     }
-    // Anche le pagine corte tengono il testo trovato: la copia minima lo mostra.
-    if (chars < MIN) return { title, site, blocks: capExtracted(groupLinks(blocks)), chars, app: true };
-
-    return { title, site, blocks: capExtracted(groupLinks(blocks)), chars, app: false };
+    // Le griglie ARIA richiedono il layout anche durante l'aggiornamento.
+    return { title, site, blocks: capExtracted(groupLinks(blocks)), chars, app: hasAriaRows || chars < MIN };
   }
 
   globalThis.distillDocument = distillDocument;
