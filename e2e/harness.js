@@ -87,8 +87,6 @@ async function startChrome(prefix, extraArgs, opts) {
   };
   const pop = (expression) => evalIn(popSession, expression);
   await sleep(300);
-  // Alcune prove caricano un'estensione d'aiuto: solo verify-others prova lo spegnimento delle altre.
-  await pop("chrome.storage.local.set({ stopExt: false })");
   // Le prove usano siti finti: di norma valgono tutti; opts.trial lascia la lista dell'estensione.
   if (!(opts && opts.trial)) await pop("chrome.storage.local.set({ onlySites: [] })");
   const swEval = async (expression) => {
@@ -132,14 +130,4 @@ async function startChrome(prefix, extraArgs, opts) {
   return { chromeProc, profileDir, cdp, extId, pop, evalIn, swEval, attachPage, cleanup, sleep };
 }
 
-// Per le prove che caricano un'estensione d'aiuto: Cartavelina non deve spegnerla.
-async function leaveOthersOn(cdp, extId) {
-  await sleep(500);
-  const { targetId } = await cdp("Target.createTarget", { url: "chrome-extension://" + extId + "/popup.html" });
-  const { sessionId } = await cdp("Target.attachToTarget", { targetId, flatten: true });
-  await sleep(300);
-  await cdp("Runtime.evaluate", { expression: "chrome.storage.local.set({ stopExt: false })", awaitPromise: true }, sessionId);
-  await cdp("Target.closeTarget", { targetId });
-}
-
-module.exports = { leaveOthersOn, EXT, sleep, findChrome, startChrome };
+module.exports = { EXT, sleep, findChrome, startChrome };

@@ -20,7 +20,7 @@ Measured on 27 December 2026 on a Chrome in daily use with 14 tabs (mail, dashbo
 | Cartavelina on | 1,008 MB | 7.7% |
 | Difference | **1,327 MB less (57%)** | about 30% less |
 
-One computer, one set of tabs: your numbers will differ. The figures include the other extensions, which Cartavelina keeps off while it is on (7 of 9 here). The CPU figures were measured with the earlier version that reopened unchanged apps less often. CPU changes a lot from one minute to the next, so take that figure as an indication. Heavy sites save a lot, small ones little.
+One computer, one set of tabs: your numbers will differ. These figures were measured when Cartavelina also turned off other extensions (7 of 9 here). Cartavelina no longer turns them off, so the savings today are somewhat lower. The CPU figures were measured with the earlier version that reopened unchanged apps less often. CPU changes a lot from one minute to the next, so take that figure as an indication. Heavy sites save a lot, small ones little.
 
 ## How it works
 
@@ -28,7 +28,6 @@ One computer, one set of tabs: your numbers will differ. The figures include the
 - Every minute the light page reads the site again and keeps only the text. New lines collect in a box at the top until you press **Letto** (read), and the tab title shows how many there are.
 - Pinned tabs become light too, and stay pinned.
 - The copy uses the full window width: long text flows in columns, dashboard tiles become a row of figures, short sections and rankings sit side by side.
-- Your other extensions stay off while Cartavelina is on, except the ones you tick in the panel (Claude is ticked at first). They come back when you turn Cartavelina off. Turn it off before removing Cartavelina, or re-enable them from `chrome://extensions`.
 - Endless CSS animations in the visible page pause after 30 seconds without mouse or keyboard (5 when you are in another program) and resume at the first movement. Videos, canvas games and loading indicators are left alone.
 - Web apps whose HTML has no text (chat, dashboards) are read in turn by a single muted, pinned worker tab, so there is one heavy page at a time. Images, media and fonts are blocked in that tab.
 - Apps are reopened every minute too, within the time budget for each round. Failed reads are retried less often.
@@ -58,7 +57,7 @@ Do not remove the extension to update it: you would lose your settings.
 
 There is an optional Rust program for Linux that suspends idle tabs and moves cold browser memory to swap. The extension does not need it. See [docs/design.md](docs/design.md).
 
-`python3 store/build.py` makes the Chrome Web Store package: same code, fewer permissions. That version stays off until you press the button on its welcome page, and leaves your other extensions alone unless you ask.
+`python3 store/build.py` makes the Chrome Web Store package: same code, fewer permissions. That version stays off until you press the button on its welcome page.
 
 ## Limits
 

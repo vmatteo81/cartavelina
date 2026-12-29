@@ -264,7 +264,6 @@ async function pageText(env, original) {
     env = await startChrome();
     const loaded = await env.cdp("Extensions.loadUnpacked", { path: tmpExt });
     const extId = loaded.id;
-    await require("./harness").leaveOthersOn(env.cdp, extId);
     const helperLoaded = await env.cdp("Extensions.loadUnpacked", { path: HELPER });
     check("estensione caricata", Boolean(extId), extId);
     await sleep(800);

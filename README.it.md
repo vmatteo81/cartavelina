@@ -18,7 +18,7 @@ Misurato il 27/12/2026 su un Chrome usato davvero, con 14 schede aperte (posta, 
 | Cartavelina accesa | 1.008 MB | 7,7% |
 | Differenza | **1.327 MB in meno (57%)** | circa il 30% in meno |
 
-È un solo computer con le sue schede: i tuoi numeri saranno diversi. Nel conto ci sono anche le altre estensioni, che Cartavelina tiene spente mentre è accesa (qui 7 su 9). Il consumo di processore è stato misurato con la versione precedente, che riapriva meno spesso le app senza novità. Il processore cambia molto da un minuto all'altro: prendilo come indicazione. Risparmi di più con siti pesanti e molte schede, poco con siti già piccoli.
+È un solo computer con le sue schede: i tuoi numeri saranno diversi. Le misure risalgono a quando Cartavelina spegneva anche le altre estensioni (qui 7 su 9). Ora le lascia stare, quindi il risparmio è un po' più basso. Il consumo di processore è stato misurato con la versione precedente, che riapriva meno spesso le app senza novità. Il processore cambia molto da un minuto all'altro: prendilo come indicazione. Risparmi di più con siti pesanti e molte schede, poco con siti già piccoli.
 
 ## Come si usa
 
@@ -46,10 +46,6 @@ Usa tutta la larghezza della finestra: i testi lunghi vanno su più colonne, i r
 ## Le animazioni si riposano
 
 Un'animazione senza fine nella pagina che hai davanti consuma processore anche se non la guardi. Se non tocchi mouse e tastiera per 30 secondi, o se passi a un altro programma, Cartavelina la ferma. Riparte appena muovi il mouse. Video, giochi e caricamenti in corso non vengono toccati. Si spegne dalle Impostazioni.
-
-## Le altre estensioni
-
-Anche le estensioni occupano memoria. Mentre Cartavelina è accesa tiene spente le altre, tranne quelle con la spunta nel pannello (Claude ce l'ha già in partenza). Si riaccendono quando spegni Cartavelina. Quelle che avevi spento tu restano spente. Prima di togliere Cartavelina spegnila dal pannello, altrimenti le altre vanno riaccese a mano da `chrome://extensions`.
 
 ## Quando una scheda resta normale
 

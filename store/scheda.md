@@ -12,7 +12,7 @@ QUANTO FA RISPARMIARE
 In una prova su un Chrome usato ogni giorno, con 14 schede aperte:
 • memoria: da 2.335 a 1.008 MB, il 57% in meno
 • processore: da 10,9% a 7,7% di un core, circa il 30% in meno
-È la media di due giri da 5 minuti, accesa e spenta, su un computer Linux il 27 dicembre 2026, con 7 altre estensioni messe in pausa (funzione facoltativa). I tuoi numeri saranno diversi: si risparmia di più con siti pesanti e molte schede.
+È la media di due giri da 5 minuti, accesa e spenta, su un computer Linux il 27 dicembre 2026, quando Cartavelina metteva ancora in pausa 7 altre estensioni. Ora le lascia stare, quindi il risparmio è un po' più basso. I tuoi numeri saranno diversi: si risparmia di più con siti pesanti e molte schede.
 
 COME FUNZIONA
 • L'alleggerimento automatico aspetta almeno cinque minuti dal primo indirizzo web di una scheda nuova. Poi la scheda diventa leggera quando passi a un'altra o dopo un minuto che non la tocchi. Quando riapri il sito da una copia, queste regole valgono subito. Il tempo di inattività si può cambiare.
@@ -21,9 +21,6 @@ COME FUNZIONA
 • "Mai per questo sito" lascia un sito sempre normale.
 • "Spegni Cartavelina" riapre tutti i siti veri.
 • Le schede con audio, chiamate, file scelti o messaggi in scrittura non vengono toccate.
-
-FACOLTATIVO
-Puoi mettere in pausa le altre estensioni mentre Cartavelina è accesa. È spento finché non lo chiedi tu, e Chrome ti chiede il permesso.
 
 PRIVACY
 Nessun server, nessuna pubblicità, nessuna statistica. Il testo delle pagine resta nel tuo browser. Password, codici e carte non vengono mai raccolti.
@@ -48,7 +45,6 @@ Ridurre la memoria usata da Chrome sostituendo le schede inattive con copie di s
 - **storage:** conservare sul computer le impostazioni e l'elenco delle copie aperte; il testo delle pagine sta solo nella memoria di sessione.
 - **favicon:** mostrare nella scheda leggera l'icona del sito.
 - **declarativeNetRequest:** bloccare immagini, video e caratteri solo nella scheda di servizio che rilegge le applicazioni web, per consumare meno.
-- **management (facoltativo):** solo se l'utente accende la funzione, mettere in pausa le altre estensioni e riaccenderle.
 - **Accesso ai siti (http e https):** l'utente può avere aperto qualsiasi sito. Per ridurne il peso bisogna leggerne il testo e poi richiederlo allo stesso sito per aggiornarlo. Nessun dato esce dal browser.
 
 **Codice remoto:** no.

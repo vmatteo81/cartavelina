@@ -177,7 +177,6 @@ function findChrome() {
     const loaded = await cdp("Extensions.loadUnpacked", { path: EXT });
     const extId = loaded.id;
     check("estensione caricata", Boolean(extId), extId || "id mancante");
-    await require("./harness").leaveOthersOn(cdp, extId);
     const helperLoaded = await cdp("Extensions.loadUnpacked", { path: RELOAD_HELPER });
     const helperId = helperLoaded.id;
     check("helper ricarica caricato", Boolean(helperId), helperId || "id mancante");

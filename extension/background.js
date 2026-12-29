@@ -8,8 +8,7 @@ if (!globalThis.cartavelinaAuth && typeof importScripts === "function") {
 
 const api = globalThis.browser ?? chrome;
 const isFirefox = api.runtime.getURL("").startsWith("moz-extension:");
-const WORKER_VERSION = "0.8.3";
-cartavelinaOthers.watch();
+const WORKER_VERSION = "0.8.4";
 // Prova un sito alla volta: solo questi si alleggeriscono, gli altri restano veri. Lista vuota = tutti.
 const ONLY_SITES = []; // vuota = tutti i siti; "sito.it/pagina$" = solo quella pagina
 
@@ -5184,7 +5183,7 @@ async function calmOpenTabs() {
 // Versione dello store (senza "key"): alla prima installazione resta spenta finché non premi Comincia.
 async function firstWelcome(details) {
   if (!details || details.reason !== "install" || api.runtime.getManifest().key) return;
-  await api.storage.local.set({ masterOff: true, stopExt: false });
+  await api.storage.local.set({ masterOff: true });
   await setMasterBadge().catch(() => {});
   await api.tabs.create({ url: api.runtime.getURL("welcome.html") });
 }
@@ -5461,6 +5460,7 @@ api.alarms.get(SUGGEST_ALARM).then((have) => {
   if (!have) api.alarms.create(SUGGEST_ALARM, { periodInMinutes: 5 });
 }).catch(() => {});
 connect();
+restoreStoppedExtensions(api).catch(() => {});
 migrateRefreshDefault().catch(() => {});
 clearOldRefusals().catch(() => {});
 runQueued(() => recoverPendings()).catch(() => {});

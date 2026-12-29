@@ -473,54 +473,6 @@ $("calm").addEventListener("change", () => {
   saveSettings({ calm: $("calm").checked }).catch(() => {});
 });
 
-async function paintOthers() {
-  const list = (await cartavelinaOthers.others()).sort((a, b) => a.name.localeCompare(b.name));
-  const st = await cartavelinaOthers.read();
-  const off = list.filter((e) => !e.enabled).length;
-  const may = await cartavelinaOthers.allowed();
-  $("ext-box").hidden = may && !list.length;
-  $("ext-count").textContent = !may ? "" : off ? off + (off === 1 ? " spenta" : " spente") + " su " + list.length : list.length + " accese";
-  $("stop-ext").checked = may && st.wanted;
-  $("ext-list").replaceChildren(...list.map((e) => {
-    const li = document.createElement("li");
-    const label = document.createElement("label");
-    label.className = "ext";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    // Spenta da te prima di Cartavelina: non la riaccendiamo noi.
-    const yours = !e.enabled && !st.stopped.includes(e.id);
-    box.checked = e.enabled && (!st.on || st.keep.includes(e.id));
-    box.disabled = yours || !st.on;
-    box.addEventListener("change", async () => {
-      const keep = (await cartavelinaOthers.read()).keep.filter((x) => x !== e.id);
-      if (box.checked) keep.push(e.id);
-      await api.storage.local.set({ extKeep: keep });
-    });
-    const name = document.createElement("span");
-    name.textContent = e.name;
-    name.title = e.name;
-    const state = document.createElement("span");
-    state.className = "sub";
-    state.style.flex = "none";
-    state.textContent = e.enabled ? "accesa" : yours ? "spenta da te" : "spenta";
-    label.append(box, name, state);
-    li.append(label);
-    return li;
-  }));
-}
-
-$("stop-ext").addEventListener("change", async () => {
-  // La richiesta a Chrome deve partire subito dal clic.
-  const yes = $("stop-ext").checked && (await cartavelinaOthers.ask().catch(() => false));
-  await api.storage.local.set({ stopExt: yes }).catch(() => {});
-  await paintOthers().catch(() => {});
-});
-if (api.management && api.management.onEnabled) {
-  for (const ev of ["onEnabled", "onDisabled", "onInstalled", "onUninstalled"]) api.management[ev].addListener(() => paintOthers().catch(() => {}));
-}
-api.storage.onChanged.addListener((ch) => { if (ch.stopExt || ch.extKeep || ch.extStopped || ch.masterOff) paintOthers().catch(() => {}); });
-paintOthers().catch(() => {});
-
 $("minutes").addEventListener("change", () => {
   const minutes = clampMinutes($("minutes").value);
   $("minutes").value = String(minutes);

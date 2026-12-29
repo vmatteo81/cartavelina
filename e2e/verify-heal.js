@@ -279,7 +279,6 @@ async function pageText(env, original) {
     env = await startChrome();
     const loaded = await env.cdp("Extensions.loadUnpacked", { path: tmpOld });
     const extId = loaded.id;
-    await require("./harness").leaveOthersOn(env.cdp, extId);
     const helperLoaded = await env.cdp("Extensions.loadUnpacked", { path: HELPER });
     const helperId = helperLoaded.id;
     check("estensione vecchia caricata", Boolean(extId), extId);
@@ -432,7 +431,6 @@ async function pageText(env, original) {
     envSlow = await startChrome();
     const slowLoaded = await envSlow.cdp("Extensions.loadUnpacked", { path: tmpSlow });
     const slowId = slowLoaded.id;
-    await require("./harness").leaveOthersOn(envSlow.cdp, slowId);
     const slowHelper = await envSlow.cdp("Extensions.loadUnpacked", { path: HELPER });
     await sleep(800);
     const slowHelperSid = await helperSession(envSlow, slowHelper.id);

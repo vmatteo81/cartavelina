@@ -12,7 +12,7 @@ Ultimo aggiornamento: 27 dicembre 2026. [English below](#privacy-policy)
 
 **Che cosa non raccoglie mai:** password, codici usa e getta, dati di carte.
 
-**Altre estensioni.** Solo se accendi la funzione, e dopo il permesso di Chrome, legge l'elenco delle estensioni per metterle in pausa e riaccenderle.
+**Altre estensioni.** Il permesso `management` serve solo a riaccendere le estensioni che una versione precedente di Cartavelina aveva messo in pausa.
 
 L'uso delle informazioni rispetta le norme sui dati utente del Chrome Web Store, compresi i requisiti di uso limitato (Limited Use): i dati servono solo a creare e aggiornare le copie leggere, non vengono venduti, trasferiti né usati per altro.
 
@@ -32,7 +32,7 @@ Last updated: 27 December 2026
 
 **Never collected:** passwords, one-time codes, card data.
 
-**Other extensions.** Only if you turn the feature on, and after Chrome asks you, it reads the list of extensions to pause them and turn them back on.
+**Other extensions.** The `management` permission is used only to turn back on extensions paused by an earlier version of Cartavelina.
 
 The use of information complies with the Chrome Web Store User Data Policy, including the Limited Use requirements: data is used only to make and refresh light copies, and is never sold, transferred or used for anything else.
 

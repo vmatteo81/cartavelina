@@ -62,12 +62,6 @@
   .hint { color: var(--muted); font-size: 12px; }
   #off-sites-title { margin-top: 12px; font-weight: 600; }
   #off-sites li { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; }
-  .ext { display: flex; align-items: center; gap: 8px; }
-  .ext span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #ext-box > .ext { margin-top: 8px; }
-  #ext-list { max-height: 240px; overflow-y: auto; margin-top: 6px; }
-  #ext-list li { padding: 5px 0; }
-  summary .sub { margin-left: 6px; }
   footer { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
   footer p { margin: 2px 0; }
   #note { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
@@ -113,13 +107,6 @@
     <ul id="off-sites"></ul>
   </details>
 
-  <details id="ext-box" hidden>
-    <summary>Altre estensioni <span class="sub" id="ext-count"></span></summary>
-    <label class="ext"><input type="checkbox" id="stop-ext" checked> Tienile spente mentre Cartavelina è accesa</label>
-    <p class="hint">Metti la spunta a quelle che vuoi tenere accese.</p>
-    <ul id="ext-list"></ul>
-  </details>
-
   <footer>
     <p id="measured" hidden></p>
     <p id="last-round" hidden></p>
@@ -132,7 +119,6 @@
   <p id="note" aria-live="polite"></p>
 
   <script src="heal.js"></script>
-  <script src="others.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
