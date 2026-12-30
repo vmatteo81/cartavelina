@@ -102,6 +102,12 @@
   }
 
   function groupBlock(g) {
+    if (g.g === "msg") {
+      const msg = make("section", g.who.me ? "msg me" : "msg");
+      msg.append(make("p", "who", g.who.t));
+      renderPlain(g.items, msg);
+      return stamp(msg, blockKey(g));
+    }
     const box = make(g.g === "story" || g.g === "entry" ? "article" : "div", g.g);
     if (g.g === "stories" || g.g === "entries") {
       for (const item of g.items) box.append(groupBlock(item));
@@ -174,13 +180,21 @@
       }
       list = null;
       if (b.k === "row") {
-        if (!table) {
-          table = make("table");
+        const className = b.h ? "topic-rows" : "";
+        if (!table || table.className !== className) {
+          table = make("table", className);
           tableKey = "";
           parent.append(table);
         }
         const tr = make("tr");
-        for (const cell of b.c) {
+        for (const [i, cell] of b.c.entries()) {
+          if (b.h) {
+            const title = i === b.n;
+            const td = make("td", title ? "topic-title" : i < b.n ? "topic-time" : null);
+            td.append(spanNodes([{ t: cell, h: title ? b.h : null }]));
+            tr.append(td);
+            continue;
+          }
           const line = cell.indexOf("\n");
           const td = make("td", null, line < 0 ? cell : cell.slice(0, line));
           if (line >= 0) td.append(make("span", "row-group", cell.slice(line)));
@@ -218,8 +232,8 @@
           node = imageBlock(b);
           break;
         case "group": {
-          node = make("details");
-          node.append(make("summary", null, b.n + " link"));
+          node = make("details", b.t ? "topics" : null);
+          node.append(make("summary", null, b.t ? b.t + " (" + b.n + ")" : b.n + " link"));
           renderPlain(b.items, node);
           break;
         }
@@ -345,7 +359,7 @@
     }
   }
 
-  const TEXT_SHAPE = 2;
+  const TEXT_SHAPE = 3;
   let newsCount = 0;
   let baseTitle = "";
 
@@ -422,12 +436,12 @@
   function textChars(blocks) {
     let n = 0;
     for (const b of blocks || []) {
-      if (b.s) n += b.s.map((s) => s.t).join("").trim().length;
+      if (b.items) n += textChars(b.items);
+      else if (b.s) n += b.s.map((s) => s.t).join("").trim().length;
       else if (b.t) n += String(b.t).trim().length;
       else if (b.c) n += b.c.join(" ").trim().length;
       else if (b.x) n += String((b.t || "") + " " + b.x).trim().length;
       else if (b.k === "mail") n += String((b.from || "") + " " + (b.subject || "") + " " + (b.preview || "")).trim().length;
-      else if (b.items) n += textChars(b.items);
     }
     return n;
   }
@@ -445,9 +459,19 @@
 
   function linesOf(blocks) {
     const out = [];
+    let inMessage = false;
     for (const b of blocks || []) {
-      const t = blockText(b).replace(/\s+/g, " ").trim();
-      if (t) out.push(t);
+      if (b.k === "who") {
+        inMessage = true;
+        continue;
+      }
+      if (b.k === "group" && b.t) {
+        out.push(...linesOf(b.items));
+        continue;
+      }
+      const topic = b.k === "row" && b.h;
+      const text = (topic ? b.c[b.n] || "" : blockText(b)).replace(/\s+/g, " ").trim();
+      if (text) out.push({ text, norm: topic || inMessage ? text.toLowerCase() : normalizeNewsLine(text) });
     }
     return out;
   }
@@ -474,8 +498,7 @@
   // Giudica una lettura: restituisce le righe nuove confermate e quelle viste per la prima volta.
   function judgeNews(prevLines, nextLines, baseline) {
     const items = new Map();
-    nextLines.forEach((text, index) => {
-      const norm = normalizeNewsLine(text);
+    nextLines.forEach(({ text, norm }, index) => {
       const h = norm && shortHash(norm);
       if (h && !items.has(h)) items.set(h, { text, index, norm });
     });
@@ -542,9 +565,12 @@
 
   function newsHit(root, want) {
     const nodes = Array.from((root || document).querySelectorAll(
-      ".run p, .kick, .story h3, .story p, .entry h3, .entry p, p, li, h2, h3, h4, tr, pre, blockquote, td, article"
+      ".run p, .kick, .story h3, .story p, .entry h3, .entry p, p:not(.who), li, h2, h3, h4, tr, pre, blockquote, td, article"
     ));
     return nodes.find((n) => {
+      const title = n.tagName === "TR" && n.querySelector(".topic-title");
+      if (title) return normLine(title) === want;
+      if (n.tagName === "TD" && n.parentElement.querySelector(".topic-title")) return false;
       if (normLine(n) === want) return true;
       if (cardNewsText(n) === want) return true;
       if (n.tagName === "TR") {
@@ -566,7 +592,7 @@
       const k = el.dataset.key || "";
       let prev = k ? oldByKey.get(k) : null;
       if (prev && used.has(prev)) prev = null;
-      const groupKind = el.classList.contains("stories") ? "stories" : el.classList.contains("entries") ? "entries" : "";
+      const groupKind = ["stories", "entries", "topics"].find((kind) => el.classList.contains(kind));
       if (prev) {
         used.add(prev);
         parent.append(prev);
@@ -672,7 +698,12 @@
         a.addEventListener("click", (ev) => {
           ev.preventDefault();
           const el = item.anchor ? document.getElementById(item.anchor) : null;
-          if (el) el.scrollIntoView({ block: "center" });
+          if (el) {
+            for (let node = el.parentElement; node; node = node.parentElement) {
+              if (node.tagName === "DETAILS") node.open = true;
+            }
+            el.scrollIntoView({ block: "center" });
+          }
         });
         li.append(a);
       } else {
@@ -711,7 +742,7 @@
   }
 
   function newsNormsOf(lines) {
-    return (lines || []).map(normalizeNewsLine).filter(Boolean);
+    return (lines || []).map(({ text, norm }) => norm ?? normalizeNewsLine(text)).filter(Boolean);
   }
 
   function countGone(prevNorms, nextLines) {
@@ -726,7 +757,7 @@
   function noteVolatility(newItems, nextLines) {
     const newCount = (newItems || []).length;
     const prevNew = lastRoundNew.slice();
-    lastRoundNew = newsNormsOf((newItems || []).map((item) => item.text));
+    lastRoundNew = newsNormsOf(newItems);
     const volatile = newCount >= 5 && prevNew.length > 0 && countGone(prevNew, nextLines) >= prevNew.length / 2;
     volatileFlags.push(volatile);
     if (volatileFlags.length > 4) volatileFlags = volatileFlags.slice(-4);
@@ -755,7 +786,7 @@
       if (norm) map.set(norm, old);
     }
     for (const item of items) {
-      const norm = normalizeNewsLine(item.text);
+      const norm = item.norm ?? normalizeNewsLine(item.text);
       if (!norm) continue;
       const prev = map.get(norm);
       map.set(norm, {
@@ -872,7 +903,7 @@
 
   function prevCopyWasLogin() {
     if (!liveEntry || !globalThis.cartavelinaAuth) return false;
-    return cartavelinaAuth.copyLooksLogin(liveEntry.title, linesOf(liveEntry.blocks).join(" "));
+    return cartavelinaAuth.copyLooksLogin(liveEntry.title, linesOf(liveEntry.blocks).map((line) => line.text).join(" "));
   }
 
   function classifyHtmlAuth(html, url, original, status) {
@@ -1469,7 +1500,7 @@
         if (!key || !fresh.has(index)) return;
         newsItems.push({ text: (item.from || "") + ": " + (item.subject || ""), index, key });
       });
-      noteVolatility(newsItems, items.map((item) => (item.from || "") + ": " + (item.subject || "")));
+      noteVolatility(newsItems, items.map((item) => ({ text: (item.from || "") + ": " + (item.subject || "") })));
       if (newsQuiet) newsItems = [];
     }
     if (changed) {

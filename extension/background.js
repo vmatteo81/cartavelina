@@ -8,7 +8,7 @@ if (!globalThis.cartavelinaAuth && typeof importScripts === "function") {
 
 const api = globalThis.browser ?? chrome;
 const isFirefox = api.runtime.getURL("").startsWith("moz-extension:");
-const WORKER_VERSION = "0.8.6";
+const WORKER_VERSION = "0.8.7";
 // Prova un sito alla volta: solo questi si alleggeriscono, gli altri restano veri. Lista vuota = tutti.
 const ONLY_SITES = []; // vuota = tutti i siti; "sito.it/pagina$" = solo quella pagina
 
@@ -308,11 +308,11 @@ function entryTextChars(entry) {
   let n = 0;
   const walk = (blocks) => {
     for (const b of blocks || []) {
-      if (b.s) n += b.s.map((s) => s.t).join("").trim().length;
+      if (b.items) walk(b.items);
+      else if (b.s) n += b.s.map((s) => s.t).join("").trim().length;
       else if (b.t) n += String(b.t).trim().length;
       else if (b.c) n += b.c.join(" ").trim().length;
       else if (b.x) n += String((b.t || "") + " " + b.x).trim().length;
-      else if (b.items) walk(b.items);
     }
   };
   walk(entry && entry.blocks);

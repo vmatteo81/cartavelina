@@ -216,8 +216,30 @@
     return out;
   }
 
+  function arrangeText(blocks) {
+    return prose(panels(cards(lists(runs(stories(clean(blocks)))))));
+  }
+
+  function arrange(blocks = []) {
+    const first = blocks.findIndex((b) => b.k === "who");
+    if (first < 0) return arrangeText(blocks);
+    const out = arrangeText(blocks.slice(0, first));
+    for (let i = first; i < blocks.length;) {
+      const who = blocks[i++];
+      if (who.k !== "who") {
+        out.push(who);
+        continue;
+      }
+      const start = i;
+      while (i < blocks.length && blocks[i].k !== "who" && blocks[i].k !== "note" &&
+        !(blocks[i].k === "group" && blocks[i].t)) i++;
+      out.push({ g: "msg", who, items: clean(blocks.slice(start, i)) });
+    }
+    return out;
+  }
+
   root.cartavelinaArrange = {
-    arrange: (blocks) => prose(panels(cards(lists(runs(stories(clean(blocks || []))))))),
+    arrange: (blocks) => arrange(blocks || []),
     textOf,
     isStamp: (b) => b.k === "p" && (CLOCK.test(textOf(b)) || DATE.test(textOf(b))),
   };

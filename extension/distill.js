@@ -31,6 +31,12 @@
   const BLOCK_SELECTOR =
     "p,div,ul,ol,li,h1,h2,h3,h4,h5,h6,table,tr,blockquote,pre,section,article,figure,dl,dt,dd,main,header";
   const NO_FMT = {};
+  const SIDEBAR = "nav,aside,[role=navigation],[role=complementary]";
+  const TOPIC_PATH = /\/(?:c|chats?|app|conversations?|threads?|chat\/s)\/([a-z0-9_-]{10,})\/?$/i;
+  const TOPIC_ROW = "tr,li,[role=row],[role=listitem]";
+  const DAY_LABEL = /^(oggi|ieri|today|yesterday|hoy|ayer|aujourd'hui|hier|heute|gestern|\d{1,2}\s+\p{L}{3,10}(?:\s+\d{4})?)$/iu;
+  const USER_PREFIX = /^(?:Hai detto|You said|Has dicho|Vous avez dit|Du hast gesagt)(?=\s|[:：]|$)/i;
+  const AI_PREFIX = /^([\p{L}\p{N}][^:：]{0,39}?) (?:ha detto|ha risposto|said|responded|replied|dijo|a dit|sagte)(?=\s|[:：]|$)/iu;
 
   function distillDocument(doc, pageUrl) {
     const MIN = MIN_TEXT_CHARS;
@@ -39,6 +45,10 @@
     const live = Boolean(doc && doc.defaultView && typeof document !== "undefined" && doc === document);
     const baseUrl = pageUrl || (doc && doc.baseURI) || "";
     const view = live ? doc.defaultView : null;
+    const topicNodes = new Set();
+    const topicParents = new Set();
+    const speakers = new Map();
+    const speakerParents = new Set();
 
     const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
     const pushAll = (out, items) => { for (const it of items) out.push(it); };
@@ -58,8 +68,9 @@
       return false;
     }
 
-    function skipEl(el) {
+    function skipEl(el, inheritedVisibility = "visible") {
       if (!el || el.nodeType !== 1) return true;
+      if (topicNodes.has(el)) return true;
       if (SKIP_TAGS.has(el.tagName)) return true;
       // Icone scritte come testo ("favorite_border"): senza il loro carattere sono solo rumore.
       if (!el.firstElementChild && el.tagName !== "CODE" && (/material-(icons|symbols)/.test(el.className) || ((el.tagName === "I" || el.tagName === "SPAN") && /^\s*[a-z]+(_[a-z]+)+\s*$/.test(el.textContent)))) return true;
@@ -69,9 +80,10 @@
       const cls = typeof el.className === "string" ? el.className : "";
       if (/\b(sr-only|visually-hidden|visuallyhidden)\b/.test(cls)) return true;
       if (!live) return false;
+      if ((speakers.size || topicNodes.size) && hiddenLabel(el)) return true;
       try {
         const cs = view.getComputedStyle(el);
-        return cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse";
+        return cs.display === "none" || (cs.visibility !== "visible" && cs.visibility !== inheritedVisibility);
       } catch {
         return false;
       }
@@ -89,6 +101,140 @@
 
     function safeHref(a) {
       return resolveUrl(a.getAttribute("href"));
+    }
+
+    function hiddenLabel(el) {
+      if (/sr-only|visually-hidden/i.test(el.getAttribute("class") || "")) return true;
+      const { width, height } = el.getBoundingClientRect();
+      if (!width || !height || width > 2 || height > 2) return false;
+      const style = view.getComputedStyle(el);
+      return style.clip !== "auto" || style.clipPath !== "none" ||
+        style.overflow === "hidden" || style.overflow === "clip";
+    }
+
+    function markParents(el, parents) {
+      for (let p = el.parentElement; p && !parents.has(p); p = p.parentElement) parents.add(p);
+    }
+
+    function speakerLabels() {
+      for (const el of doc.body.querySelectorAll("*")) {
+        if (!hiddenLabel(el) || el.closest(SIDEBAR)) continue;
+        const text = clean(el.textContent);
+        const me = USER_PREFIX.test(text);
+        const name = me ? "Tu" : text.match(AI_PREFIX)?.[1];
+        if (!name) continue;
+        let parent = el.parentElement;
+        while (parent && !skipEl(parent)) parent = parent.parentElement;
+        if (!parent) speakers.set(el, { k: "who", t: name, me });
+      }
+      if (![...speakers.values()].some((b) => b.me)) speakers.clear();
+      for (const el of speakers.keys()) markParents(el, speakerParents);
+    }
+
+    function topicTime(el) {
+      const text = clean(el.textContent);
+      const raw = el.getAttribute("datetime");
+      if (!/^\d{1,2}:\d{2}$/.test(text) || !raw) return text;
+      const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw + "T00:00:00" : raw);
+      if (!Number.isFinite(date.getTime())) return text;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (date >= today) return text;
+      today.setDate(today.getDate() - 1);
+      const day = date >= today ? "ieri" : new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short" }).format(date);
+      return day + " " + text;
+    }
+
+    function topicParts(link) {
+      const parts = [];
+      const visibility = view.getComputedStyle(link).visibility;
+      function walk(el) {
+        for (const node of el.childNodes) {
+          if (node.nodeType === 1 && node.tagName !== "TIME" && !hiddenLabel(node) && !skipEl(node, visibility)) walk(node);
+          if (node.nodeType !== 3) continue;
+          const text = clean(node.nodeValue);
+          if (text) parts.push(text);
+        }
+      }
+      walk(link);
+      return parts;
+    }
+
+    function timeIn(el) {
+      const visibility = view.getComputedStyle(el).visibility;
+      for (const time of el.querySelectorAll("time")) {
+        let part = time;
+        while (part !== el && !hiddenLabel(part) && !skipEl(part, visibility)) part = part.parentElement;
+        if (part !== el) continue;
+        const text = topicTime(time);
+        if (text) return text;
+      }
+      return "";
+    }
+
+    function collectTopics() {
+      const origin = new URL(baseUrl).origin;
+      const candidates = [];
+      const byRow = new Map();
+      for (const link of doc.querySelectorAll("a[href]")) {
+        const h = resolveUrl(link.href);
+        if (!h) continue;
+        const url = new URL(h);
+        const id = url.pathname.match(TOPIC_PATH)?.[1];
+        if (url.origin !== origin || !id || !/\d/.test(id)) continue;
+        // Uno slug ha parole separate e cifre isolate, un UUID può avere la stessa forma.
+        if (/^(?:[a-z]+|\d+)(?:[-_](?:[a-z]+|\d+)){2,}$/i.test(id) &&
+            !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) continue;
+        const [title, ...extras] = topicParts(link);
+        if (!title) continue;
+        const row = link.closest(TOPIC_ROW);
+        const side = Boolean(link.closest(SIDEBAR));
+        candidates.push({ link, h, row, side, title, extras });
+        if (row) {
+          if (!byRow.has(row)) byRow.set(row, new Set());
+          byRow.get(row).add(h);
+        }
+      }
+      if (new Set(candidates.map((item) => item.h)).size < 3) return [];
+
+      const lists = new Map();
+      const topics = new Map();
+      const tables = "table," + ARIA_TABLE;
+      const mark = (el) => {
+        topicNodes.add(el);
+        markParents(el, topicParents);
+      };
+      for (const { link, h, row, side, title, extras } of candidates.sort((a, b) => a.side - b.side)) {
+        const single = row && byRow.get(row).size === 1;
+        const time = timeIn(link) || (single ? timeIn(row) : "") || "";
+        mark(link);
+        if (single) mark(row);
+        const item = row || link;
+        const list = item.closest(tables) || item.parentElement;
+        if (!lists.has(list)) lists.set(list, new Set());
+        lists.get(list).add(item);
+        const prev = topics.get(h);
+        if (!prev || (!prev.c[0] && time)) topics.set(h, { k: "row", c: [time, title.slice(0, 200), extras.join(" · ")], h });
+      }
+      for (const [list, items] of lists) {
+        const table = list.matches(tables);
+        const labels = table ? list.querySelectorAll(TOPIC_ROW) : list.children;
+        for (const label of labels) {
+          if (table && label.closest(tables) !== list) continue;
+          if (!table && items.size < 2 && !label.matches("h1,h2,h3,h4,h5,h6,[role=heading]")) continue;
+          if (topicParents.has(label) || topicNodes.has(label) || label.querySelector("a[href]")) continue;
+          if (DAY_LABEL.test(clean(label.textContent))) mark(label);
+        }
+      }
+      const rows = [...topics.values()].slice(0, 100);
+      const hasTime = rows.some((b) => b.c[0]);
+      const hasExtra = rows.some((b) => b.c[2]);
+      for (const b of rows) {
+        if (!hasExtra) b.c.pop();
+        if (!hasTime) b.c.shift();
+        b.n = hasTime ? 1 : 0;
+      }
+      return rows;
     }
 
     function imgBlock(img) {
@@ -224,6 +370,10 @@
 
     function emitRow(tr, out) {
       if (skipEl(tr)) return;
+      if (topicParents.has(tr) || speakerParents.has(tr)) {
+        for (const cell of ownCells(tr)) walkChildren(cell, {}, out, false);
+        return;
+      }
       const cells = [];
       for (const cell of tr.children) {
         if (cell.tagName !== "TD" && cell.tagName !== "TH") continue;
@@ -278,6 +428,10 @@
       for (const tr of table.querySelectorAll("tr")) {
         if (tr.closest("table") !== table) continue;
         if (skipEl(tr)) continue;
+        if (topicParents.has(tr) || speakerParents.has(tr)) {
+          emitRow(tr, out);
+          continue;
+        }
         const cells = ownCells(tr);
         if (!cells.length) continue;
         const shortInline = cells.every((cell) => !cellLayoutContent(cell));
@@ -415,6 +569,7 @@
 
     function emitAriaRows(node, out) {
       if (!live || node.tagName === "TABLE" || !node.matches(ARIA_TABLE)) return false;
+      if (topicParents.has(node) || speakerParents.has(node)) return false;
       const rows = [];
       for (const row of node.querySelectorAll(ARIA_ROW)) {
         if (row.closest(ARIA_TABLE + ",table") !== node) continue;
@@ -460,6 +615,7 @@
     // Riquadri tutti uguali: "etichetta + numero" diventano numeri, "nome ... valore" una tabella.
     function emitRepeated(node, out) {
       const kids = [];
+      if (topicParents.has(node) || speakerParents.has(node)) return false;
       if (node.childElementCount < 2 || node.childElementCount > 60 || textLen(node) > 60 * 200) return false;
       for (const n of node.childNodes) {
         if (n.nodeType === 3 && n.nodeValue.trim()) return false;
@@ -493,13 +649,16 @@
     function handleBlock(el, ctx, out) {
       const tag = el.tagName;
       if (tag === "PRE") {
-        const t = (el.textContent || "").replace(/\s+$/, "");
+        const t = speakers.size ? el.textContent : (el.textContent || "").replace(/\s+$/, "");
         if (clean(t)) out.push({ k: "pre", t: t.slice(0, 20000) });
         return;
       }
       if (tag === "TABLE") return emitTable(el, out);
       if (tag === "TR") return emitRow(el, out);
       if (tag === "UL" || tag === "OL") return walkChildren(el, { ...ctx, ol: tag === "OL" }, out, false);
+      if (speakerParents.has(el) && (HEADING_LEVEL[tag] || TEXT_BLOCK_TAGS.has(tag))) {
+        return walkChildren(el, ctx, out, false);
+      }
       if (HEADING_LEVEL[tag]) {
         const spans = [];
         const imgs = [];
@@ -549,6 +708,12 @@
           continue;
         }
         if (child.nodeType !== 1) continue;
+        const who = speakers.get(child);
+        if (who) {
+          flush();
+          out.push(who);
+          continue;
+        }
         const tag = child.tagName;
         if (SKIP_TAGS.has(tag) || skipEl(child)) continue;
         if (tag === "IMG") {
@@ -563,12 +728,12 @@
           continue;
         }
         if (INLINE_TAGS.has(tag)) {
-          if (tag === "A" && isCard(child)) {
+          if (tag === "A" && !speakerParents.has(child) && isCard(child)) {
             flush();
             emitCard(child, out);
             continue;
           }
-          if (hasBlockDesc(child)) {
+          if (hasBlockDesc(child) || speakerParents.has(child)) {
             flush();
             walkChildren(child, ctx, out, onlyBlocks);
             continue;
@@ -594,6 +759,7 @@
         case "q":
           return b.s.map((s) => s.t).join("");
         case "pre":
+        case "who":
           return b.t;
         case "row":
           return b.c.join(" ");
@@ -608,7 +774,7 @@
 
     function charsOf(blocks) {
       let n = 0;
-      for (const b of blocks) n += textOf(b).trim().length;
+      for (const b of blocks) n += b.items ? charsOf(b.items) : textOf(b).trim().length;
       return n;
     }
 
@@ -668,6 +834,7 @@
       let best = null;
       let bestLen = 0;
       for (const el of doc.querySelectorAll("div,section,ul,ol,main")) {
+        if ((topicNodes.size && el.closest(SIDEBAR)) || topicNodes.has(el)) continue;
         if (el.scrollHeight <= el.clientHeight + 40) continue;
         let oy = "";
         try {
@@ -691,6 +858,13 @@
       const mains = Array.from(doc.querySelectorAll("main,[role=main]")).filter((el) => !skipEl(el));
       if (mains.length) {
         const big = mains.reduce((a, b) => (textLen(b) > textLen(a) ? b : a));
+        if (speakers.size) {
+          const users = [...speakers].filter(([, b]) => b.me);
+          const main = mains.find((el) => users.every(([label]) => el.contains(label)));
+          if (main) return main;
+          return doc.body;
+        }
+        if (topicNodes.size) return big;
         if (scroll && textLen(scroll) > textLen(big)) return scroll;
         if (textLen(big) >= MIN) return big;
       }
@@ -739,6 +913,11 @@
         "nav *, [role=navigation] *, [class*=unread], [class*=badge], [aria-label*='unread'], [aria-label*='Unread'], [aria-label*='non lett']"
       );
       for (const el of nodes) {
+        if (topicNodes.size) {
+          let parent = el;
+          while (parent && !topicNodes.has(parent)) parent = parent.parentElement;
+          if (parent || topicParents.has(el)) continue;
+        }
         const t = unreadCounterText(el);
         if (!t || seen.has(t)) continue;
         seen.add(t);
@@ -812,6 +991,7 @@
             continue;
           }
           if (child.nodeType !== 1) continue;
+          if (topicNodes.has(child) || (topicNodes.size && child.matches(SIDEBAR))) continue;
           if (child.tagName === "NAV" || child.tagName === "FOOTER") continue;
           const role = child.getAttribute && child.getAttribute("role");
           if (role === "navigation" || role === "contentinfo") continue;
@@ -823,6 +1003,10 @@
             } catch {
               // Documento senza stile calcolato.
             }
+          }
+          if (topicParents.has(child)) {
+            walk(child);
+            continue;
           }
           if (child.tagName === "UL" || child.tagName === "OL") {
             for (const li of child.children) {
@@ -881,7 +1065,7 @@
 
       walk(doc.body);
 
-      if (charsOf(out) < 8) {
+      if (charsOf(out) < 8 && !topicNodes.size) {
         let raw = "";
         if (live) raw = doc.body.innerText || "";
         else {
@@ -913,12 +1097,23 @@
     const title = clean(doc && doc.title);
     if (!doc || !doc.body) return { title, site, blocks: [], chars: 0, app: true };
 
+    const topics = live ? collectTopics() : [];
+    if (live) speakerLabels();
     const root = pickRoot();
     let blocks = extract(root);
-    if (charsOf(blocks) < MIN && root !== doc.body) blocks = extract(doc.body);
+    const hasUser = (items) => items.some((b) => b.k === "who" && b.me);
+    if (root !== doc.body && !hasUser(blocks) && (charsOf(blocks) < MIN || speakers.size)) {
+      blocks = extract(doc.body);
+    }
+    if (speakers.size && !hasUser(blocks)) {
+      speakers.clear();
+      speakerParents.clear();
+      blocks = extract(root);
+    }
 
     let chars = charsOf(blocks);
-    if (chars < MIN && !hasAriaRows) {
+    const firstWho = blocks.findIndex((b) => b.k === "who");
+    if (chars < MIN && !hasAriaRows && firstWho < 0) {
       const appBlocks = extractAppText();
       const appChars = charsOf(appBlocks);
       if (appChars >= chars) {
@@ -926,8 +1121,15 @@
         chars = appChars;
       }
     }
+    if (firstWho >= 0) {
+      blocks = [...groupLinks(blocks.slice(0, firstWho)), ...blocks.slice(firstWho)];
+      if (topics.length) blocks.push({ k: "group", t: "Argomenti", n: topics.length, items: topics });
+    } else {
+      blocks = [...topics, ...groupLinks(blocks)];
+    }
+    chars += charsOf(topics);
     // Le griglie ARIA richiedono il layout anche durante l'aggiornamento.
-    return { title, site, blocks: capExtracted(groupLinks(blocks)), chars, app: hasAriaRows || chars < MIN };
+    return { title, site, blocks: capExtracted(blocks), chars, app: hasAriaRows || topics.length > 0 || firstWho >= 0 || chars < MIN };
   }
 
   globalThis.distillDocument = distillDocument;

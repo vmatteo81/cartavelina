@@ -102,8 +102,19 @@ code { font: 0.92em ui-monospace, "Noto Sans Mono", monospace; }
 table { border-collapse: collapse; margin: 0 0 20px; max-width: 100%; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 td { border-bottom: 1px solid var(--line); padding: 7px 20px 7px 0; vertical-align: top; }
 .row-group { display: block; color: var(--muted); font-size: 0.9em; }
+.topic-time { color: var(--muted); white-space: nowrap; }
+.topic-title { overflow-wrap: anywhere; }
 details { margin: 0 0 14px; }
 summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; padding: 4px 0; }
+
+/* Conversazione */
+.msg { box-sizing: border-box; width: min(100%, var(--measure)); margin: 0 0 12px; padding: 12px 16px; border-radius: 8px; overflow-wrap: anywhere; text-align: left; }
+.msg.me { background: var(--soft); }
+.who { color: var(--muted); font-size: 0.875rem; font-weight: 650; margin: 0 0 6px; }
+.msg :is(h2,h3,h4) { margin-top: 20px; }
+.msg > .who + :is(h2,h3,h4) { margin-top: 0; }
+.msg > :last-child { margin-bottom: 0; }
+.msg.me pre { background: var(--bg); }
 
 /* Notizie: titolo, occhiello e autore restano insieme */
 .stories { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); column-gap: 36px; margin: 0 0 12px; }

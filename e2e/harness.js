@@ -39,6 +39,9 @@ async function startChrome(prefix, extraArgs, opts) {
   chromeProc.on("error", (err) => { chromeDead = err; });
   chromeProc.on("exit", (code, signal) => {
     chromeDead = chromeDead || new Error("chrome exited " + code + " " + signal);
+    // Senza risposta possibile la prova deve fallire, non restare in attesa.
+    for (const { fail } of pending.values()) fail(chromeDead);
+    pending.clear();
   });
   let nextId = 0;
   let buf = "";

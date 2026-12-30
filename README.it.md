@@ -43,6 +43,8 @@ Il giro parte ogni minuto e legge una scheda alla volta.
 
 Usa tutta la larghezza della finestra: i testi lunghi vanno su più colonne, i riquadri di un cruscotto diventano una riga di numeri, sezioni brevi e classifiche stanno affiancate.
 
+Quando riconosce una chat con un’AI, la copia mostra chi ha scritto ciascun messaggio e i link agli argomenti.
+
 ## Le animazioni si riposano
 
 Un'animazione senza fine nella pagina che hai davanti consuma processore anche se non la guardi. Se non tocchi mouse e tastiera per 30 secondi, o se passi a un altro programma, Cartavelina la ferma. Riparte appena muovi il mouse. Video, giochi e caricamenti in corso non vengono toccati. Si spegne dalle Impostazioni.

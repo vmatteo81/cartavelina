@@ -28,6 +28,7 @@ One computer, one set of tabs: your numbers will differ. These figures were meas
 - Every minute the light page reads the site again and keeps only the text. New lines collect in a box at the top until you press **Letto** (read), and the tab title shows how many there are.
 - Pinned tabs become light too, and stay pinned.
 - The copy uses the full window width: long text flows in columns, dashboard tiles become a row of figures, short sections and rankings sit side by side.
+- When the copy recognizes an AI chat, it shows messages by speaker and links to conversation topics.
 - Endless CSS animations in the visible page pause after 30 seconds without mouse or keyboard (5 when you are in another program) and resume at the first movement. Videos, canvas games and loading indicators are left alone.
 - Web apps whose HTML has no text (chat, dashboards) are read in turn by a single muted, pinned worker tab, so there is one heavy page at a time. Images, media and fonts are blocked in that tab.
 - Apps are reopened every minute too, within the time budget for each round. Failed reads are retried less often.
