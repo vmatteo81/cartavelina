@@ -105,7 +105,7 @@
     if (g.g === "msg") {
       const msg = make("section", g.who.me ? "msg me" : "msg");
       msg.append(make("p", "who", g.who.t));
-      renderPlain(g.items, msg);
+      renderMixed(g.items, msg);
       return stamp(msg, blockKey(g));
     }
     const box = make(g.g === "story" || g.g === "entry" ? "article" : "div", g.g);

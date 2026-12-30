@@ -233,7 +233,7 @@
       const start = i;
       while (i < blocks.length && blocks[i].k !== "who" && blocks[i].k !== "note" &&
         !(blocks[i].k === "group" && blocks[i].t)) i++;
-      out.push({ g: "msg", who, items: clean(blocks.slice(start, i)) });
+      out.push({ g: "msg", who, items: prose(clean(blocks.slice(start, i))) });
     }
     return out;
   }

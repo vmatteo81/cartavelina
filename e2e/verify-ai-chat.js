@@ -1,6 +1,8 @@
 // Argomenti e messaggi di un'AI immaginaria, anche dopo l'aggiornamento della copia.
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
 const http = require("http");
+const path = require("node:path");
 const { startChrome, sleep } = require("./harness");
 
 const ids = [
@@ -55,13 +57,26 @@ const news = (withLinks) => shell(`<nav>${withLinks ? ["10-idee-per-natale", "12
   <main><article><h1>Il ponte</h1><p>Mario ha detto: «Ci vediamo al ponte».</p><p>${article}</p>
   <p class="sr-only">Lampo ha detto: indicazione nascosta</p></article></main>`);
 
+const wideTopics = `<table>${Array.from({ length: 12 }, (_, i) => `<tr><td><a href="/chat/quaderno${100 + i}">
+  <span>Sentiero ${i + 1} verso il ponte</span><span>${i + 1} appunti</span></a></td><td>${time("18:30", older)}</td></tr>`).join("")}</table>`;
+const paragraphs = (start) => Array.from({ length: 4 }, (_, i) => `<p>Tappa ${start + i}. ${article}</p>`).join("");
+const wideUpdate = "La passerella riapre sabato mattina.";
+const wideConversation = (updated) => shell(`<aside><nav>${wideTopics}</nav></aside><main><div role="feed">
+  <div role="article"><h4 class="sr-only">Hai detto:Tu</h4><p>Qual è il percorso?</p></div>
+  <div role="article"><h4 class="sr-only">Lampo ha risposto:</h4>${paragraphs(1)}
+    <pre>${"segna(sentiero); ".repeat(12)}</pre><table><tr><td>Ponte</td><td>Tre chilometri</td></tr></table>
+    ${paragraphs(5)}${updated ? `<p>${wideUpdate}</p>` : ""}</div>
+  </div></main>`);
+
 (async () => {
-  let order = [0, 1, 2], aged = false, reply = false, env, failed = 0;
+  let order = [0, 1, 2], aged = false, reply = false, wideUpdated = false, env, failed = 0;
   const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     if (req.url === "/recenti") res.end(recent(order, aged));
     else if (req.url === "/home") res.end(shell(sidebar("c", [0, 1, 2], true) + `<main><p>${intro}</p></main>`));
     else if (req.url === "/barra") res.end(shell(`<main><div role="navigation"><div class="scorre">${[0, 1, 2].map((i) => link("app", i)).join("")}<p>${"Testo della barra da saltare. ".repeat(20)}</p></div></div><p>${intro}</p></main>`));
+    else if (req.url === "/recenti-ampi") res.end(shell(`<main>${wideTopics}<p>${intro}</p></main>`));
+    else if (req.url === "/chat/quaderno100") res.end(wideConversation(wideUpdated));
     else if (req.url.startsWith("/chat/")) res.end(conversation(order, reply));
     else res.end(news(req.url === "/notizie"));
   });
@@ -73,7 +88,7 @@ const news = (withLinks) => shell(`<nav>${withLinks ? ["10-idee-per-natale", "12
     await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
     env = await startChrome("ai-chat-");
     const origin = `http://127.0.0.1:${server.address().port}`;
-    const open = async (path) => {
+    const attach = async (path) => {
       const url = origin + path;
       const id = await env.pop(`chrome.tabs.create({ url: ${JSON.stringify(url)}, active: false }).then((t) => t.id)`);
       await sleep(1200);
@@ -81,8 +96,11 @@ const news = (withLinks) => shell(`<nav>${withLinks ? ["10-idee-per-natale", "12
       assert.ok(res.ok, JSON.stringify(res));
       const light = await env.pop(`chrome.tabs.get(${res.id}).then((t) => t.url)`);
       const page = await env.attachPage((u) => u === light);
-      return (expr) => env.evalIn(page.sessionId, expr);
+      assert.ok(page, `Copia leggera non trovata per ${path}`);
+      return page.sessionId;
     };
+    const evaluate = (sessionId) => (expr) => env.evalIn(sessionId, expr);
+    const open = async (path) => evaluate(await attach(path));
     const cells = `[...document.querySelectorAll("#content table tr")].map((r) => [...r.cells].map((c) => c.textContent))`;
     const links = `[...document.querySelectorAll("#content table a")].map((a) => [a.href, a.target, a.rel])`;
     const expectedLinks = (kind, indexes) => indexes.map((i) => [origin + href(kind, i), "_blank", "noopener noreferrer"]);
@@ -119,7 +137,7 @@ const news = (withLinks) => shell(`<nav>${withLinks ? ["10-idee-per-natale", "12
     check("nessun prefisso o testo nascosto", await chat(`/Hai detto|You said|testo ripetuto|12:17|Copia/.test(document.querySelector("#content").textContent)`), false);
     check("pre intatto", await chat(`document.querySelector(".msg pre")?.textContent || ""`), code);
     check("titoli ed elenco nello stesso messaggio", await chat(`[...document.querySelectorAll(".msg:not(.me) :is(h2,h3,h4,li)")].map((el) => el.textContent)`), ["Materiali", "Carta", "Matita", "Indicazioni"]);
-    check("messaggi senza colonne o riquadri", await chat(`document.querySelectorAll(".msg :is(.prose,.panels,.run,.stories)").length`), 0);
+    check("messaggi senza riquadri, notizie o righe scorrevoli", await chat(`document.querySelectorAll(".msg :is(.panels,.cards,.nums,.stories,.entries,.run)").length`), 0);
     check("Argomenti chiuso e in fondo", await chat(`(() => {
       const el = document.querySelector("#content").lastElementChild;
       return [el.tagName, el.open ?? null, el.querySelector("summary")?.textContent || ""];
@@ -173,6 +191,74 @@ const news = (withLinks) => shell(`<nav>${withLinks ? ["10-idee-per-natale", "12
     check("articolo identico a quello senza link simili ad argomenti", await articlePage(content), await articleControl(content));
     check("articolo senza argomenti o messaggi", await articlePage('document.querySelectorAll("#content :is(table,.msg,details)").length'), 0);
     check("attribuzione visibile conservata", await articlePage('document.querySelector("#content").textContent.includes("Mario ha detto")'), true);
+
+    const resize = (sessionId, width) => env.cdp("Emulation.setDeviceMetricsOverride", {
+      width, height: 1000, deviceScaleFactor: 1, mobile: false,
+    }, sessionId);
+    const screenshot = async (sessionId, name) => {
+      const dir = process.env.SHOT_DIR;
+      if (!dir) return;
+      await fs.mkdir(dir, { recursive: true });
+      const { data } = await env.cdp("Page.captureScreenshot", { format: "png" }, sessionId);
+      await fs.writeFile(path.join(dir, name + ".png"), Buffer.from(data, "base64"));
+    };
+    const topicLayout = `(() => {
+      const content = document.querySelector("#content").getBoundingClientRect();
+      const rows = [...document.querySelectorAll(".topic-rows tr")].map((row) => row.getBoundingClientRect());
+      return {
+        count: rows.length,
+        columns: new Set(rows.map((row) => Math.round(row.left))).size,
+        share: (Math.max(...rows.map((row) => row.right)) - Math.min(...rows.map((row) => row.left))) / content.width,
+        fits: document.documentElement.scrollWidth <= innerWidth,
+      };
+    })()`;
+    const chatLayout = `(() => {
+      const content = document.querySelector("#content");
+      const msg = content.querySelector(".msg:not(.me)");
+      const band = msg.querySelector(".prose");
+      const rects = [...band.querySelectorAll("p")].flatMap((p) => [...p.getClientRects()]);
+      const blocks = [...msg.children].slice(1);
+      return {
+        fullWidth: msg.offsetWidth === content.offsetWidth && msg.offsetLeft === content.offsetLeft,
+        columns: new Set(rects.map((rect) => Math.round(rect.left))).size,
+        order: blocks.map((el) => el.classList.contains("prose") ? "prose" : el.localName),
+        fullWidthBlocks: blocks.every((el) => el.offsetWidth === band.offsetWidth),
+        fits: document.documentElement.scrollWidth <= innerWidth,
+      };
+    })()`;
+    const wideListSession = await attach("/recenti-ampi");
+    const wideList = evaluate(wideListSession);
+    await resize(wideListSession, 1920);
+    const desktopTopics = await wideList(topicLayout);
+    check("argomenti in cima su almeno tre colonne e oltre l’80% di #content", [desktopTopics.count, desktopTopics.columns >= 3, desktopTopics.share > 0.8], [12, true, true]);
+    await screenshot(wideListSession, "ai-chat-argomenti");
+
+    const wideChatSession = await attach("/chat/quaderno100");
+    const wideChat = evaluate(wideChatSession);
+    await resize(wideChatSession, 1920);
+    const desktopChat = await wideChat(chatLayout);
+    check("messaggio largo quanto #content e risposta su almeno due colonne", [desktopChat.fullWidth, desktopChat.columns >= 2], [true, true]);
+    check("pre e tabella a tutta larghezza in ordine tra le fasce", [desktopChat.order, desktopChat.fullWidthBlocks], [["prose", "pre", "table", "prose"], true]);
+    await screenshot(wideChatSession, "ai-chat-conversazione");
+    await wideChat('document.querySelector("details.topics").open = true');
+    const groupedTopics = await wideChat(topicLayout);
+    check("argomenti nel gruppo su almeno tre colonne e oltre l’80% di #content", [groupedTopics.count, groupedTopics.columns >= 3, groupedTopics.share > 0.8], [12, true, true]);
+
+    await resize(wideListSession, 500);
+    await resize(wideChatSession, 500);
+    const mobileTopics = await wideList(topicLayout);
+    const mobileGroup = await wideChat(topicLayout);
+    const mobileChat = await wideChat(chatLayout);
+    check("a 500 pixel argomenti e risposta in una colonna senza scorrimento orizzontale", [mobileTopics.columns, mobileGroup.columns, mobileChat.columns, mobileTopics.fits, mobileChat.fits], [1, 1, 1, true, true]);
+
+    await refresh(wideChat);
+    wideUpdated = true;
+    await refresh(wideChat);
+    check("aggiornamento con ancora e risalto dentro una fascia", await wideChat(`(() => {
+      const link = document.querySelector("#news-list a");
+      const hit = link && document.getElementById(link.hash.slice(1));
+      return hit?.matches(".msg .prose p.fresh") ? hit.textContent : null;
+    })()`), wideUpdate);
   } catch (err) {
     failed += 1;
     console.error("FAIL esecuzione — " + err.message);

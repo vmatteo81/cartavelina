@@ -79,7 +79,7 @@ h1 { font-size: 1.375rem; line-height: 1.3; margin: 0; max-width: 60ch; text-wra
 
 /* Testo */
 #content { margin-top: 24px; }
-#content > p, #content > ul, #content > ol, #content > blockquote, #content > h2, #content > h3, #content > h4, #content > pre, #content > details { max-width: var(--measure); }
+#content > p, #content > ul, #content > ol, #content > blockquote, #content > h2, #content > h3, #content > h4, #content > pre, #content > details:not(.topics) { max-width: var(--measure); }
 #content > p, #content > ul, #content > ol { font-size: 1.0625rem; line-height: 1.65; text-wrap: pretty; }
 h2, h3, h4 { line-height: 1.3; text-wrap: balance; }
 h2 { font-size: 1.375rem; margin: 40px 0 10px; }
@@ -102,15 +102,21 @@ code { font: 0.92em ui-monospace, "Noto Sans Mono", monospace; }
 table { border-collapse: collapse; margin: 0 0 20px; max-width: 100%; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 td { border-bottom: 1px solid var(--line); padding: 7px 20px 7px 0; vertical-align: top; }
 .row-group { display: block; color: var(--muted); font-size: 0.9em; }
-.topic-time { color: var(--muted); white-space: nowrap; }
-.topic-title { overflow-wrap: anywhere; }
+.topic-rows { display: block; width: 100%; }
+.topic-rows tr { display: flex; gap: 12px; break-inside: avoid; border-bottom: 1px solid var(--line); }
+.topic-rows td { border: 0; padding: 7px 0; }
+.topic-time { flex: 0 0 7em; color: var(--muted); white-space: nowrap; }
+.topic-title { flex: 1; overflow-wrap: anywhere; }
+.topic-rows .topic-title ~ td { max-width: 35%; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
 details { margin: 0 0 14px; }
 summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; padding: 4px 0; }
 
 /* Conversazione */
-.msg { box-sizing: border-box; width: min(100%, var(--measure)); margin: 0 0 12px; padding: 12px 16px; border-radius: 8px; overflow-wrap: anywhere; text-align: left; }
+.msg { box-sizing: border-box; width: 100%; margin: 0 0 12px; padding: 12px 16px; border-radius: 8px; overflow-wrap: anywhere; text-align: left; }
 .msg.me { background: var(--soft); }
 .who { color: var(--muted); font-size: 0.875rem; font-weight: 650; margin: 0 0 6px; }
+.msg > :is(p,ul,ol,blockquote,h2,h3,h4) { box-sizing: border-box; max-width: var(--measure); }
+.msg > table { width: 100%; }
 .msg :is(h2,h3,h4) { margin-top: 20px; }
 .msg > .who + :is(h2,h3,h4) { margin-top: 0; }
 .msg > :last-child { margin-bottom: 0; }
@@ -128,7 +134,7 @@ summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; padding: 4p
 #content > h2 + .stories > .story:first-child, #content > h3 + .stories > .story:first-child { border-top-color: var(--line); }
 
 /* Elenchi titolo + dati */
-.entries { columns: 3 480px; column-gap: 40px; margin: 0 0 20px; }
+.entries, .topic-rows { columns: 3 480px; column-gap: 40px; margin: 0 0 20px; }
 .entry { break-inside: avoid; }
 .entry { padding: 9px 0 10px; border-bottom: 1px solid var(--line); }
 .entry h3 { font-weight: 550; }
