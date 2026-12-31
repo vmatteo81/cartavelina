@@ -22,9 +22,9 @@ Misurato il 27/12/2026 su un Chrome usato davvero, con 14 schede aperte (posta, 
 
 ## Come si usa
 
-L'alleggerimento automatico aspetta almeno cinque minuti dal primo indirizzo web di una scheda nuova. Poi la scheda diventa leggera quando passi a un'altra o dopo un minuto che non la tocchi, anche se ce l'hai davanti. Quando riapri il sito vero da una copia leggera, queste regole valgono subito. Nelle Impostazioni puoi cambiare il tempo di inattività ed escludere siti.
+L'alleggerimento automatico aspetta almeno cinque minuti dal primo indirizzo web di una scheda nuova. Poi la scheda diventa leggera quando passi a un'altra o dopo un minuto che non la tocchi, anche se ce l'hai davanti. Se hai scritto in un modulo, la scheda davanti aspetta cinque minuti senza tocchi. Quando torni al sito originale da una copia leggera, resta aperto cinque minuti, che si allungano finché lo usi. Nelle Impostazioni puoi cambiare il tempo di inattività ed escludere siti.
 
-- **Apri il sito vero**, in alto nella pagina leggera, riporta il sito.
+- **Torna a sito originale**, in alto nella pagina leggera, riporta il sito.
 - **(3)** davanti al titolo della scheda vuol dire tre novità. **Letto** le segna come viste.
 - L'icona di Cartavelina apre il pannello: quanto stai risparmiando, le schede, e perché una è rimasta normale.
 - **Mai per questo sito** lascia un sito sempre normale; se in quel momento è leggero, si riapre subito. Lo ritrovi in Impostazioni.
@@ -51,7 +51,7 @@ Un'animazione senza fine nella pagina che hai davanti consuma processore anche s
 
 ## Quando una scheda resta normale
 
-I siti esclusi, la scheda che stai usando, quelle con audio o una chiamata in corso, quelle con un messaggio in scrittura o un file scelto, le pagine di accesso. Se in un modulo hai lasciato del testo e passi ad altro, la scheda aspetta un minuto e il testo torna quando riapri il sito. Se l'accesso scade, torna il sito vero. Se una pagina non si lascia alleggerire, Cartavelina riprova dopo 10 minuti.
+I siti esclusi, quelle con audio, una chiamata in corso o un video in visione, le pagine di accesso e le schede in caricamento o sospese. Se hai scritto in un modulo e passi ad altro, la scheda aspetta; il testo e le bozze tornano quando riapri il sito. Se l'accesso scade, torna il sito vero. Se una pagina non si lascia alleggerire, Cartavelina riprova dopo 10 minuti.
 
 ## Limiti
 

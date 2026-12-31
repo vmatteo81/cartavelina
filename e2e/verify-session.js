@@ -115,7 +115,7 @@ m.append(h, p); document.getElementById("root").append(m);
       bar: (document.getElementById("bar-freed")||{}).textContent || "",
       old: (document.body.textContent || "").includes("Il contenuto di questa copia non c'è più")
     })`) : null;
-    check("fallimento mostra messaggio e pulsante", notice && notice.reopen && /Apri il sito vero/.test(notice.restore || "") && /leggere|testo|sito/.test(notice.notice || "") && !notice.old, JSON.stringify(notice));
+    check("fallimento mostra messaggio e pulsante", notice && notice.reopen && /Torna a sito originale/.test(notice.restore || "") && /leggere|testo|sito/.test(notice.notice || "") && !notice.old, JSON.stringify(notice));
 
     await env.swEval("setAppTiming({ stableMs: 200, maxMs: 5000, gapMs: 0 })");
     const appEmpty = await env.pop(`(async () => {

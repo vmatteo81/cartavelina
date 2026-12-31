@@ -102,9 +102,9 @@ function startServer() {
       await env.evalIn(page2.sessionId, "document.getElementById('restore') && document.getElementById('restore').click()");
       await sleep(700);
       const afterBtn = await env.pop(`chrome.tabs.query({}).then((tabs) => tabs.some((t) => (t.url || "").includes("/article?v=2") && !(t.url || "").includes("light.html")))`);
-      check("pulsante Apri il sito vero", afterBtn === true, String(afterBtn));
+      check("pulsante Torna a sito originale", afterBtn === true, String(afterBtn));
     } else {
-      check("pulsante Apri il sito vero", false, "copia assente");
+      check("pulsante Torna a sito originale", false, "copia assente");
     }
 
     await env.pop("chrome.storage.local.set({ wakeOnVisit: true, auto: true })");

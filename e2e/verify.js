@@ -474,9 +474,8 @@ function findChrome() {
       barSite: (document.getElementById("bar-site") || {}).textContent || "",
       restore: (document.getElementById("restore") || {}).textContent || "",
       reopen: (document.getElementById("reopen") || {}).textContent || "",
-      freed: (document.getElementById("bar-freed") || {}).textContent || "",
       href: location.href,
-      imgs: document.querySelectorAll("img").length,
+      imgs: document.querySelectorAll("#content img").length,
       jsLinks: document.querySelectorAll("a[href^='javascript']").length,
       body: document.body.textContent || "",
       showImages: (document.getElementById("show-images") || {}).textContent || "",
@@ -527,7 +526,7 @@ function findChrome() {
         c.articleDom = articleView.dom;
         await evalIn(articleView.sessionId, "document.getElementById('show-images') && document.getElementById('show-images').click()");
         await sleep(150);
-        c.imagesAfterShow = await evalIn(articleView.sessionId, "document.querySelectorAll('img').length");
+        c.imagesAfterShow = await evalIn(articleView.sessionId, "document.querySelectorAll('#content img').length");
         c.iconCompare = await evalIn(
           articleView.sessionId,
           `(async () => {
@@ -712,52 +711,12 @@ function findChrome() {
       }
 
       if (extraPrep && extraPrep.fileTabId) {
-        const fileRefuse = await pop(
+        const fileLighten = await pop(
           "chrome.runtime.sendMessage({ cmd: 'lighten', tabIds: [" + extraPrep.fileTabId + "] })"
         );
-        const fileOne = (fileRefuse && fileRefuse.results && fileRefuse.results[0]) || { ok: false };
-        c.fileRefused = fileOne.ok === false;
+        const fileOne = (fileLighten && fileLighten.results && fileLighten.results[0]) || { ok: false };
+        c.fileLightened = fileOne.ok === true;
         c.fileReason = fileOne.reason || "";
-
-        await evalIn(popSession, "location.reload()");
-        await sleep(700);
-        await evalIn(
-          popSession,
-          `(() => {
-            const btn = Array.from(document.querySelectorAll("#tabs button")).find((b) => {
-              const li = b.closest("li");
-              return li && (li.textContent || "").includes("File scelto") && b.textContent === "Alleggerisci";
-            });
-            if (btn) btn.click();
-            return Boolean(btn);
-          })()`
-        );
-        await sleep(2500);
-        const rowInfo = await evalIn(
-          popSession,
-          `(() => {
-            const li = Array.from(document.querySelectorAll("#tabs li")).find((el) => (el.textContent || "").includes("File scelto"));
-            if (!li) return { found: false };
-            return {
-              found: true,
-              text: li.textContent || "",
-              reason: (li.querySelector(".reason") || {}).textContent || "",
-              anyway: Array.from(li.querySelectorAll("button")).map((b) => b.textContent).includes("Alleggerisci comunque"),
-            };
-          })()`
-        );
-        c.refuseRow = rowInfo;
-        if (rowInfo && rowInfo.anyway) {
-          await evalIn(
-            popSession,
-            `(() => {
-              const btn = Array.from(document.querySelectorAll("#tabs button")).find((b) => b.textContent === "Alleggerisci comunque");
-              if (btn) btn.click();
-              return Boolean(btn);
-            })()`
-          );
-          await sleep(2500);
-        }
         const fileAfter = await pop(
           "chrome.tabs.query({}).then((tabs) => {" +
             "const orig = tabs.find((t) => t.id === " + extraPrep.fileTabId + ");" +
@@ -765,7 +724,7 @@ function findChrome() {
             "return { orig: orig ? orig.url : '', light: light ? light.url : '' };" +
             "})"
         );
-        c.anywayLightened = Boolean(fileAfter && !fileAfter.orig && fileAfter.light);
+        c.fileGone = Boolean(fileAfter && !fileAfter.orig && fileAfter.light);
         c.fileAfterUrl = fileAfter ? fileAfter.light || fileAfter.orig : "";
       }
 
@@ -836,7 +795,7 @@ function findChrome() {
       check("app corta alleggerita", c.appOk, c.appReason);
       check("app con aggiornamento acceso", c.appRefreshApp);
       if (appView) {
-        check("copia app con riga dedicata", /app/i.test(appView.dom.notice || "") && /sito vero/.test(appView.dom.notice || ""), appView.dom.notice);
+        check("copia app con riga dedicata", /app/i.test(appView.dom.notice || "") && /sito originale/.test(appView.dom.notice || ""), appView.dom.notice);
         check("copia app ha titolo e icona", appView.dom.docTitle === "App" && String(appView.dom.iconHref || "").startsWith("data:image"), JSON.stringify({ title: appView.dom.docTitle, icon: appView.dom.iconHref }));
       } else {
         check("copia app con riga dedicata", false, "copia non ispezionata");
@@ -849,8 +808,7 @@ function findChrome() {
         check("titolo senza suffisso", c.articleDom.docTitle === "Articolo di prova", c.articleDom.docTitle);
         check("icona data URL presente", String(c.articleDom.iconHref || "").startsWith("data:image"), c.articleDom.iconHref);
         check("icona diversa da quella semplice", Boolean(c.iconCompare && c.iconCompare.different), JSON.stringify(c.iconCompare || {}));
-        check("barra Apri il sito vero", c.articleDom.bar && c.articleDom.restore === "Apri il sito vero");
-        check("MB liberati in barra", /MB/.test(c.articleDom.freed || ""), c.articleDom.freed);
+        check("barra Torna a sito originale", c.articleDom.bar && c.articleDom.restore === "Torna a sito originale");
         check("immagini spente all'inizio", c.articleDom.imgs === 0 && c.articleDom.showImages === "Mostra immagini");
         check("immagini dopo Mostra immagini", c.imagesAfterShow >= 1, String(c.imagesAfterShow));
         check("link javascript assente sulla copia articolo", c.articleDom.jsLinks === 0);
@@ -896,14 +854,7 @@ function findChrome() {
       check("contenteditable vuoto con focus accettato", c.promptOk, c.promptReason);
       check("clic reale sulla casella", c.clickChecked);
       check("casella cliccata alleggerita", c.clickLightened, c.clickReason);
-      check("file già scelto rifiutato", c.fileRefused && /file già scelto/.test(c.fileReason || ""), c.fileReason);
-      check(
-        "motivo del rifiuto nella riga",
-        Boolean(c.refuseRow && c.refuseRow.found && /file già scelto/i.test(c.refuseRow.reason || c.refuseRow.text || "")),
-        JSON.stringify(c.refuseRow || {})
-      );
-      check("Alleggerisci comunque visibile", Boolean(c.refuseRow && c.refuseRow.anyway), JSON.stringify(c.refuseRow || {}));
-      check("Alleggerisci comunque alleggerisce", c.anywayLightened, String(c.fileAfterUrl || ""));
+      check("file già scelto alleggerito", c.fileLightened && c.fileGone, c.fileReason || String(c.fileAfterUrl || ""));
     }
 
     const popupUi = await pop(`({

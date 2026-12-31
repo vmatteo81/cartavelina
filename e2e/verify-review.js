@@ -429,7 +429,7 @@ function findChrome() {
       check("aggiornamento non rimandato dai cambi di scheda", false, "copia assente");
     }
 
-    // --- 3. app aggiornata dalla scheda di lavoro e spegnibile ---
+    // --- 3. app aggiornata dalla scheda di lavoro ---
     const spa = await lightenPath("/spa");
     const spaPage = spa && spa.url ? await attachPage((u) => u === spa.url) : null;
     if (spaPage) {
@@ -437,13 +437,6 @@ function findChrome() {
       await swEval("typeof setAppTiming === 'function' && setAppTiming({ gapMs: 200, stableMs: 200, maxMs: 4000 })").catch(() => null);
       await evalIn(spaPage.sessionId, "forceRefresh()");
       await sleep(1500);
-      const spaBar = await evalIn(spaPage.sessionId, `({
-        bar: (document.getElementById("bar-freed")||{}).textContent || "",
-        appHidden: Boolean(document.getElementById("app-off") && document.getElementById("app-off").hidden),
-        appText: (document.getElementById("app-off")||{}).textContent || "",
-        text: document.body.textContent || ""
-      })`);
-      check("app JS mostra il pulsante per fermarla", spaBar.appHidden === false && /Non aggiornare questa app/.test(spaBar.appText || ""), JSON.stringify(spaBar));
       const spaOn = await evalIn(spaPage.sessionId, `({
         text: document.body.textContent || "",
         bar: (document.getElementById("bar-freed")||{}).textContent || ""
@@ -458,28 +451,9 @@ function findChrome() {
       await sleep(2000);
       const spaAgain = await evalIn(spaPage.sessionId, "document.body.textContent || ''");
       check("aggiornamento app ripetuto", /motore-due/.test(spaAgain || ""), String(spaAgain).slice(-80));
-      await evalIn(spaPage.sessionId, "document.getElementById('app-off') && document.getElementById('app-off').click()");
-      let appOff = {};
-      for (let n = 0; n < 20; n++) {
-        appOff = await pop("chrome.storage.local.get('noAppSites')");
-        if (Array.isArray(appOff.noAppSites) && appOff.noAppSites.includes("127.0.0.1")) break;
-        await sleep(100);
-      }
-      srv.setSpa("motore-tre");
-      await evalIn(spaPage.sessionId, "forceAppRefresh()");
-      await sleep(1500);
-      const spaOff = await evalIn(spaPage.sessionId, "document.body.textContent || ''");
-      check(
-        "stesso pulsante ferma l'app",
-        Array.isArray(appOff.noAppSites) && appOff.noAppSites.includes("127.0.0.1") &&
-          /motore-due/.test(spaOff || "") && !/motore-tre/.test(spaOff || ""),
-        JSON.stringify({ appOff, tail: String(spaOff).slice(-80) })
-      );
     } else {
-      check("app JS mostra il pulsante per fermarla", false, "copia assente");
       check("l'app si aggiorna da sola", false, "copia assente");
       check("aggiornamento app ripetuto", false, "copia assente");
-      check("stesso pulsante ferma l'app", false, "copia assente");
     }
 
     // --- 5. pagina che cambia: niente rifiuto, accetta al terzo ---

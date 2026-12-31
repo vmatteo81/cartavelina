@@ -22,12 +22,6 @@
     }
   }
 
-  function fmtWeight(kb) {
-    const mb = kb / 1024;
-    if (mb < 10) return "meno di 10 MB";
-    return "circa " + Math.round(mb / 10) * 10 + " MB";
-  }
-
   function spanNodes(spans) {
     const frag = document.createDocumentFragment();
     let before = null;
@@ -380,7 +374,7 @@
     $("reopen").hidden = !href;
     $("notice").hidden = false;
     $("notice").textContent = href
-      ? ((reason ? reason + " " : "") + "Non riesco a leggere il testo di questa pagina. Riprovo da sola. Puoi aprire il sito vero da questa scheda.")
+      ? ((reason ? reason + " " : "") + "Non riesco a leggere il testo di questa pagina. Riprovo da sola. Puoi tornare al sito originale da questa scheda.")
       : "Questa pagina non è più disponibile e l'indirizzo originale non è valido.";
     paintTabIcon(href || "");
   }
@@ -391,7 +385,7 @@
 
   function showRestoring() {
     $("bar").hidden = false;
-    $("bar-freed").textContent = "Apro il sito vero…";
+    $("bar-freed").textContent = "Torno al sito originale…";
   }
 
   const REFRESH_TIMEOUT_MS = 15000;
@@ -1196,19 +1190,16 @@
     return "https://mail.google.com/mail/u/" + gmailUserIndex(url) + "/feed/atom";
   }
 
-  async function appSiteOff() {
-    try {
-      const got = await api.storage.local.get("noAppSites");
-      const host = hostOf(liveUrl);
-      return Array.isArray(got.noAppSites) && got.noAppSites.includes(host);
-    } catch {
-      return false;
-    }
-  }
-
-  function paintAppButton(show, off) {
-    $("app-off").hidden = !show;
-    $("app-off").textContent = off ? "Aggiorna questa app" : "Non aggiornare questa app";
+  // refreshMode "none" senza pausa veniva da "Non aggiornare questa app".
+  async function resumeStoppedApp(entry, url) {
+    if (!entry || entry.refreshMode !== "none" || entry.appPaused) return false;
+    const reader = await readerForUrl(url);
+    const appish = entry.appCopy || entry.readerCopy || isGmailUrl(url) || reader || entry.refreshWay === "ferma" || entry.refreshWay === "app" || entry.refreshWay === "posta";
+    if (!appish) return false; // "none" per altri motivi resta com'è
+    entry.refreshMode = isGmailUrl(url) ? "mail" : reader ? "simple" : "app";
+    entry.notRefreshable = false;
+    entry.refreshWay = refreshWayOf(entry);
+    return true;
   }
 
   function isAppEntry(entry) {
@@ -1277,12 +1268,11 @@
     const appLike = fromApp || fromMail || isAppEntry(liveEntry) || (extraction && extraction.app);
     if (!appLike && !liveEntry.refreshBaseline && prevChars > 0 && newChars < prevChars * HTML_ENOUGH) {
       liveEntry.appCopy = true;
-      liveEntry.refreshMode = (await appSiteOff()) ? "none" : "app";
-      liveEntry.notRefreshable = liveEntry.refreshMode === "none";
-      setRefreshBar(liveEntry.refreshMode === "none" ? "App ferma" : "Passo all'aggiornamento dell'app");
-      paintAppButton(true, liveEntry.refreshMode === "none");
+      liveEntry.refreshMode = "app";
+      liveEntry.notRefreshable = false;
+      setRefreshBar("Passo all'aggiornamento dell'app");
       await saveLiveEntry();
-      if (liveEntry.refreshMode === "app") await requestAppRefresh();
+      await requestAppRefresh();
       return false;
     }
     if (!extraction) {
@@ -1293,9 +1283,9 @@
     }
     if (!appLike && newChars < 200) {
       liveEntry.appCopy = true;
-      liveEntry.refreshMode = (await appSiteOff()) ? "none" : "app";
+      liveEntry.refreshMode = "app";
       await saveLiveEntry();
-      if (liveEntry.refreshMode === "app") await requestAppRefresh();
+      await requestAppRefresh();
       return false;
     }
     // Due letture corte di fila tengono il testo che c'è; alla terza la pagina è davvero cambiata.
@@ -1351,7 +1341,7 @@
       liveEntry.refreshMode = "mail";
       liveEntry.appCopy = true;
     } else if (fromApp || appLike) {
-      liveEntry.refreshMode = (await appSiteOff()) ? "none" : "app";
+      liveEntry.refreshMode = "app";
       liveEntry.appCopy = true;
       liveEntry.notRefreshable = false;
     } else {
@@ -1359,7 +1349,6 @@
       liveEntry.notRefreshable = false;
     }
     liveEntry.refreshWay = refreshWayOf(liveEntry);
-    paintAppButton(isAppEntry(liveEntry), liveEntry.refreshMode === "none");
     if (newsQuiet) setRefreshBar("cambia a ogni lettura");
     else setRefreshBar("Aggiornata alle " + fmtClock(liveEntry.refreshedAt));
     applyTitle(liveEntry.title, liveEntry.site);
@@ -1527,15 +1516,14 @@
     if (fromMail) {
       liveEntry.appCopy = true;
       liveEntry.readerCopy = false;
-      liveEntry.refreshMode = (await appSiteOff()) ? "none" : "mail";
+      liveEntry.refreshMode = "mail";
     } else {
       liveEntry.appCopy = false;
       liveEntry.readerCopy = true;
-      liveEntry.refreshMode = (await appSiteOff()) ? "none" : "simple";
+      liveEntry.refreshMode = "simple";
     }
-    liveEntry.notRefreshable = liveEntry.refreshMode === "none";
+    liveEntry.notRefreshable = false;
     liveEntry.refreshWay = refreshWayOf(liveEntry);
-    paintAppButton(true, liveEntry.refreshMode === "none");
     if (newsQuiet) setRefreshBar("cambia a ogni lettura");
     else setRefreshBar("Aggiornata alle " + fmtClock(liveEntry.refreshedAt));
     applyTitle(liveEntry.title, liveEntry.site);
@@ -1561,7 +1549,6 @@
     setRefreshBar("Ultimo aggiornamento non riuscito");
     await saveLiveEntry();
     if (fails < 2) return;
-    if (await appSiteOff()) return;
     const gap = refreshTiming && typeof refreshTiming.readerAppMs === "number" ? refreshTiming.readerAppMs : READER_APP_MS;
     const last = typeof liveEntry.readerAppAt === "number" ? liveEntry.readerAppAt : 0;
     if (last && Date.now() - last < gap) return;
@@ -1825,35 +1812,19 @@
     nextDueAt = 0;
     const work = async () => {
       try {
-        const off = await appSiteOff();
+        if (await resumeStoppedApp(liveEntry, liveUrl)) await saveLiveEntry();
         const reader = await readerForUrl(liveUrl);
         if (reader) {
-          if (off) {
-            liveEntry.refreshMode = "none";
-            liveEntry.refreshWay = "ferma";
-            setRefreshBar("App ferma");
-            paintAppButton(true, true);
-            await saveLiveEntry();
-            return;
-          }
           await refreshSimple(reader);
           return;
         }
         const gmail = isGmailUrl(liveUrl) || Boolean(refreshTiming && refreshTiming.gmailFeedUrl);
-        if (gmail && !off) {
+        if (gmail) {
           await refreshMailThenMaybeApp();
           return;
         }
         const useApp = Boolean(forceApp) || isAppEntry(liveEntry);
         if (useApp) {
-          if (off) {
-            liveEntry.refreshMode = "none";
-            liveEntry.refreshWay = "ferma";
-            setRefreshBar("App ferma");
-            paintAppButton(true, true);
-            await saveLiveEntry();
-            return;
-          }
           await requestAppRefresh();
         } else {
           await refreshHtml();
@@ -2142,12 +2113,12 @@
     $("notice").hidden = !entry.textLost;
     if (entry.textLost) {
       $("notice").textContent =
-        "Il testo di questa pagina non è stato conservato. Puoi aprire il sito vero da questa scheda.";
+        "Il testo di questa pagina non è stato conservato. Puoi tornare al sito originale da questa scheda.";
     } else if (entry.appCopy && entry.refreshMode !== "simple" && !entry.readerCopy) {
-      $("notice").textContent = "Pagina leggera di un'app. Per usarla, apri il sito vero.";
+      $("notice").textContent = "Pagina leggera di un'app. Per usarla, torna al sito originale.";
     } else {
       $("notice").textContent =
-        "Pagina leggera di sola lettura. Per modificare, inviare o usare il sito, apri il sito vero.";
+        "Pagina leggera di sola lettura. Per modificare, inviare o usare il sito, torna al sito originale.";
     }
 
     const contentBox = $("content");
@@ -2174,9 +2145,6 @@
     $("reopen").hidden = !entry.textLost;
     if (entry.textLost) {
       $("bar-freed").textContent = "Il testo non è stato conservato.";
-    } else if (typeof entry.beforeKb === "number") {
-      const freed = Math.max(0, entry.beforeKb - LIGHT_COST_KB);
-      $("bar-freed").textContent = "Liberati " + fmtWeight(freed) + " (stima)";
     } else {
       $("bar-freed").textContent = "";
     }
@@ -2200,6 +2168,7 @@
     if (!liveEntry.refreshMode) {
       liveEntry.refreshMode = liveEntry.appCopy ? "app" : "html";
     }
+    const resumed = await resumeStoppedApp(liveEntry, liveUrl);
     if (isGmailUrl(liveUrl)) {
       liveEntry.appCopy = true;
       if (liveEntry.refreshMode !== "none") liveEntry.refreshMode = liveEntry.mailOk === false ? "app" : "mail";
@@ -2208,6 +2177,7 @@
     if (bootReader && liveEntry.refreshMode !== "none") {
       liveEntry.readerCopy = true;
     }
+    if (resumed) await saveLiveEntry();
     newsState = liveEntry.newsState || null;
     // Conteggio fatto con la regola vecchia: riparte da zero.
     if (!newsState && !liveEntry.mailList) {
@@ -2235,8 +2205,6 @@
       renderNewsBox(newsLines, newsSince);
       applyTitle(liveEntry.title, liveEntry.site);
     } else paintOwnNews();
-    const off = await appSiteOff();
-    paintAppButton(isAppEntry(liveEntry) || isGmailUrl(liveUrl) || Boolean(bootReader), off || liveEntry.refreshMode === "none");
     if (liveEntry.appPaused) {
       setRefreshBar("Aggiornamento delle app spento fino al prossimo avvio del browser");
     } else if (newsQuiet) {
@@ -2363,24 +2331,6 @@
     openRealSite().catch(() => {});
   });
   $("news-read").addEventListener("click", () => { clearNews().catch(() => {}); });
-  $("app-off").addEventListener("click", async () => {
-    const off = await appSiteOff();
-    try {
-      await api.runtime.sendMessage({ cmd: "app_enable", on: off });
-    } catch {
-      // Impostazione non salvata.
-    }
-    if (liveEntry) {
-      const reader = await readerForUrl(liveUrl);
-      liveEntry.refreshMode = off ? (isGmailUrl(liveUrl) ? "mail" : reader ? "simple" : "app") : "none";
-      liveEntry.refreshWay = refreshWayOf(liveEntry);
-      await saveLiveEntry();
-    }
-    paintAppButton(true, !off);
-    if (off) askRefreshTurn().catch(() => {});
-    else setRefreshBar("App ferma");
-    scheduleRefresh();
-  });
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter" || ev.defaultPrevented) return;
     if (!nothingFocused()) return;

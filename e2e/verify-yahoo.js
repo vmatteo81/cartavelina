@@ -208,7 +208,6 @@ function originalOf(tabUrl) {
       times: document.querySelectorAll("button.mail time").length,
       news: typeof readNewsState === "function" ? readNewsState() : null,
       bar: ((document.getElementById("bar-freed") || {}).textContent || ""),
-      appOffHidden: Boolean((document.getElementById("app-off") || {}).hidden),
       tabTitle: document.title || "",
       body: document.body ? document.body.textContent || "" : ""
     })`);
@@ -238,7 +237,6 @@ function originalOf(tabUrl) {
     const popup = await env.pop(`chrome.runtime.sendMessage({ cmd: "list" })`);
     const row = popup && popup.tabs && popup.tabs.find((t) => t.id === light.id);
     check("popup modo testo", Boolean(row && row.refreshWay === "testo"), JSON.stringify(row || {}));
-    check("pulsante app presente", first.appOffHidden === false, JSON.stringify({ hidden: first.appOffHidden }));
 
     const navAfterLighten = srv.navHits();
     const fetchBeforeRounds = srv.fetchHits();

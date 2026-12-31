@@ -99,9 +99,10 @@ async function until(read) {
       const restored = await env.pop(`chrome.runtime.sendMessage({ cmd: "restore", tabId: ${light.id} })`);
       check("il sito riaperto dalla copia è il sito vero", restored?.ok && await ready(restored.id, first));
       await activate(keeper);
-      check("il sito riaperto torna leggero al cambio scheda", await until(() => lightOf(first)));
+      await sleep(4500);
+      check("il sito riaperto resta originale al cambio scheda", (await get(restored.id))?.url === first && !(await lightOf(first)));
     } else {
-      check("il sito riaperto torna leggero al cambio scheda", false);
+      check("il sito riaperto resta originale al cambio scheda", false);
     }
 
     const manual = base + "/manuale";

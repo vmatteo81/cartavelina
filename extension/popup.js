@@ -7,7 +7,7 @@ const LIGHT_COST_KB = 3 * 1024;
 
 let busy = false;
 let data = null;
-let settings = { auto: true, minutes: 1, refreshMinutes: 1, wakeOnVisit: false, excludedSites: [], noAppSites: [] };
+let settings = { auto: true, minutes: 1, refreshMinutes: 1, wakeOnVisit: false, excludedSites: [] };
 const refusals = new Map();
 let masterOff = false;
 let masterBusy = false;
@@ -51,9 +51,6 @@ function applySettings(raw) {
   const excluded = Array.isArray(raw && raw.excludedSites)
     ? raw.excludedSites.filter((s) => typeof s === "string")
     : [];
-  const noAppSites = Array.isArray(raw && raw.noAppSites)
-    ? raw.noAppSites.filter((s) => typeof s === "string")
-    : [];
   let refreshMinutes = 1;
   if (raw && raw.refreshDefaultMigrated) {
     refreshMinutes = raw.refreshMinutes != null ? clampRefreshMinutes(raw.refreshMinutes) : 1;
@@ -68,7 +65,6 @@ function applySettings(raw) {
     refreshMinutes,
     wakeOnVisit: Boolean(raw && raw.wakeOnVisit === true),
     excludedSites: excluded,
-    noAppSites,
   };
   $("auto").checked = settings.auto;
   $("minutes").value = String(settings.minutes);
@@ -217,16 +213,6 @@ function row(tab) {
     siteBtn.disabled = masterLocked();
     siteBtn.addEventListener("click", () => toggleSite(tab.site, excluded));
     ctl.append(siteBtn);
-    if (tab.kind === "light" && (tab.refreshWay === "app" || tab.refreshWay === "posta" || tab.appCopy || tab.readerCopy)) {
-      const appOff = settings.noAppSites.includes(tab.site);
-      const appBtn = document.createElement("button");
-      appBtn.type = "button";
-      appBtn.className = "quiet";
-      appBtn.textContent = appOff ? "Aggiorna questa app" : "Non aggiornare questa app";
-      appBtn.disabled = masterLocked();
-      appBtn.addEventListener("click", () => toggleApp(tab.site, appOff));
-      ctl.append(appBtn);
-    }
     li.append(ctl);
   }
 
@@ -242,15 +228,6 @@ function row(tab) {
     note.className = "reason";
     note.textContent = reason;
     li.append(note);
-    if (tab.kind === "web" && (/file già scelto/.test(reason) || /messaggio in scrittura/.test(reason) || /dati scritti nei moduli/.test(reason))) {
-      const anyway = document.createElement("button");
-      anyway.type = "button";
-      anyway.className = "ghost anyway";
-      anyway.textContent = "Alleggerisci comunque";
-      anyway.disabled = masterLocked();
-      anyway.addEventListener("click", () => lightenIds([tab.id], true));
-      li.append(anyway);
-    }
   }
   return li;
 }
@@ -301,7 +278,7 @@ function render() {
 
 async function loadSettings() {
   try {
-    const raw = await api.storage.local.get(["auto", "minutes", "excludedSites", "refreshMinutes", "refreshDefaultMigrated", "wakeOnVisit", "noAppSites", "calm"]);
+    const raw = await api.storage.local.get(["auto", "minutes", "excludedSites", "refreshMinutes", "refreshDefaultMigrated", "wakeOnVisit", "calm"]);
     applySettings(raw);
   } catch {
     applySettings({});
@@ -319,13 +296,6 @@ async function toggleSite(site, currentlyExcluded) {
   const next = settings.excludedSites.filter((s) => s !== site);
   if (!currentlyExcluded) next.push(site);
   await saveSettings({ excludedSites: next });
-}
-
-async function toggleApp(site, currentlyOff) {
-  if (!site || busy || masterLocked()) return;
-  const next = settings.noAppSites.filter((s) => s !== site);
-  if (!currentlyOff) next.push(site);
-  await saveSettings({ noAppSites: next });
 }
 
 async function load() {
@@ -394,13 +364,12 @@ function rememberResults(results) {
   }
 }
 
-async function lightenIds(ids, ignoreForms) {
+async function lightenIds(ids) {
   if (busy || masterLocked()) return;
   setBusy(true);
   setNote("Alleggerimento in corso…");
   try {
     const msg = { cmd: "lighten", tabIds: ids };
-    if (ignoreForms === true && ids.length === 1) msg.ignoreForms = true;
     const resp = await send(msg);
     const results = (resp && resp.results) || [];
     rememberResults(results);

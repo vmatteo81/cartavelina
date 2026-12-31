@@ -75,6 +75,13 @@ function startServer() {
 <main><h1>Chat</h1><p>${TEXT}</p>
 <div id="box" contenteditable="true" style="min-height:40px;border:1px solid #999"></div></main>`);
     }
+    if (url === "/writingblock") {
+      return done(`<!doctype html><meta charset="utf-8"><title>Blocco di scrittura</title>
+<main><h1>Chat</h1><p>${TEXT}</p>
+<div data-testid="chatgpt-writing-block" data-oai-writing-block-surface>
+<div contenteditable="true" style="min-height:40px;border:1px solid #999">testo del modello</div></div>
+<form><div id="box" contenteditable="true" style="min-height:40px;border:1px solid #999"></div></form></main>`);
+    }
     if (url === "/secret") {
       return done(`<!doctype html><meta charset="utf-8"><title>Password visibile</title>
 <main><h1>Accedi</h1><p>${TEXT}${TEXT}</p>
@@ -458,7 +465,7 @@ function findChrome() {
     })()`);
     check("valore scritto dalla pagina dopo il ricaricamento non sovrascritto", pagefill && pagefill.value === "dalla-pagina", JSON.stringify(pagefill || {}));
 
-    const fileRefuse = await pop(`(async () => {
+    const fileLight = await pop(`(async () => {
       const pause = (ms) => new Promise((r) => setTimeout(r, ms));
       const tab = await chrome.tabs.create({ url: ${JSON.stringify(base + "/file")}, active: false });
       for (let i = 0; i < 40; i++) {
@@ -480,7 +487,7 @@ function findChrome() {
       const still = Boolean(await chrome.tabs.get(tab.id).catch(() => null));
       return { ...one, still };
     })()`);
-    check("file già scelto rifiutato", fileRefuse && fileRefuse.ok === false && /file già scelto/.test(fileRefuse.reason || "") && fileRefuse.still, JSON.stringify(fileRefuse || {}));
+    check("file già scelto alleggerito", fileLight && fileLight.ok === true && !fileLight.still, JSON.stringify(fileLight || {}));
 
     const chatPrep = await pop(`(async () => {
       const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -508,16 +515,123 @@ function findChrome() {
         await sleep(150);
       }
       const typed = chatPage ? await evalIn(chatPage.sessionId, "(document.getElementById('box')||{}).textContent || ''") : "";
-      const chatRefuse = await pop("chrome.runtime.sendMessage({ cmd: 'lighten', tabIds: [" + chatPrep.id + "] })");
-      const chatOne = (chatRefuse && chatRefuse.results && chatRefuse.results[0]) || {};
-      const still = await pop("chrome.tabs.get(" + chatPrep.id + ").then(() => true).catch(() => false)");
+      const chatOk = await pop("chrome.runtime.sendMessage({ cmd: 'lighten', tabIds: [" + chatPrep.id + "] })");
+      const chatOne = (chatOk && chatOk.results && chatOk.results[0]) || {};
+      let back = "";
+      if (chatOne.ok && chatOne.id) {
+        const restored = await pop("chrome.runtime.sendMessage({ cmd: 'restore', tabId: " + chatOne.id + " })");
+        if (restored && restored.id) {
+          for (let n = 0; n < 40; n++) {
+            await sleep(150);
+            try {
+              back = await pop(`chrome.scripting.executeScript({ target: { tabId: ${restored.id} }, func: () => (document.getElementById("box")||{}).textContent || "" }).then((r) => (r && r[0] && r[0].result) || "")`);
+              if (/messaggio digitato/.test(back || "")) break;
+            } catch (err) {}
+          }
+        }
+      }
       check(
-        "chat con testo digitato rifiutata",
-        /messaggio digitato/.test(typed || "") && chatOne.ok === false && /messaggio in scrittura/.test(chatOne.reason || "") && still,
-        JSON.stringify({ typed, chatOne, still })
+        "chat con testo digitato alleggerita e ripristinata",
+        /messaggio digitato/.test(typed || "") && chatOne.ok === true && /messaggio digitato/.test(back || ""),
+        JSON.stringify({ typed, chatOne, back })
       );
     } else {
       check("chat con testo digitato rifiutata", false, "scheda assente");
+    }
+
+    const writePrep = await pop(`(async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const tab = await chrome.tabs.create({ url: ${JSON.stringify(base + "/writingblock")}, active: true });
+      for (let i = 0; i < 40; i++) {
+        const t = await chrome.tabs.get(tab.id);
+        if (t.status === "complete") break;
+        await pause(100);
+      }
+      return { id: tab.id, url: (await chrome.tabs.get(tab.id)).url };
+    })()`);
+    if (writePrep && writePrep.id) {
+      await pop("chrome.tabs.update(" + writePrep.id + ", { active: true })");
+      await sleep(150);
+      const writePage = await attachPage((u) => u === writePrep.url);
+      if (writePage) {
+        const pt = await evalIn(
+          writePage.sessionId,
+          "(() => { const r = document.querySelector('h1').getBoundingClientRect(); return { x: r.x + 8, y: r.y + 8 }; })()"
+        );
+        await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: pt.x, y: pt.y }, writePage.sessionId);
+        await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: pt.x, y: pt.y, button: "left", clickCount: 1 }, writePage.sessionId);
+        await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: pt.x, y: pt.y, button: "left", clickCount: 1 }, writePage.sessionId);
+        await sleep(150);
+      }
+      const blockTxt = writePage
+        ? await evalIn(
+            writePage.sessionId,
+            "(() => { const b = document.querySelector('[data-testid=\"chatgpt-writing-block\"]'); const box = document.getElementById('box'); return { block: (b && b.textContent) || '', box: (box && box.textContent) || '' }; })()"
+          )
+        : {};
+      const writeOk = await pop("chrome.runtime.sendMessage({ cmd: 'lighten', tabIds: [" + writePrep.id + "] })");
+      const writeOne = (writeOk && writeOk.results && writeOk.results[0]) || {};
+      let savedDraft = false;
+      if (writeOne.ok) {
+        savedDraft = await pop(`chrome.storage.session.get(null).then((store) => Object.values(store).some((v) => Array.isArray(v && v.fields) && v.fields.some((f) => /testo del modello/.test((f && f.value) || ""))))`);
+      }
+      check(
+        "writing block pieno con casella vuota alleggerito",
+        /testo del modello/.test((blockTxt && blockTxt.block) || "") && !String((blockTxt && blockTxt.box) || "").trim() && writeOne.ok === true && !savedDraft,
+        JSON.stringify({ blockTxt, writeOne, savedDraft })
+      );
+    } else {
+      check("writing block pieno con casella vuota alleggerito", false, "scheda assente");
+    }
+
+    const writeTypedPrep = await pop(`(async () => {
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const tab = await chrome.tabs.create({ url: ${JSON.stringify(base + "/writingblock")}, active: true });
+      for (let i = 0; i < 40; i++) {
+        const t = await chrome.tabs.get(tab.id);
+        if (t.status === "complete") break;
+        await pause(100);
+      }
+      return { id: tab.id, url: (await chrome.tabs.get(tab.id)).url };
+    })()`);
+    if (writeTypedPrep && writeTypedPrep.id) {
+      await pop("chrome.tabs.update(" + writeTypedPrep.id + ", { active: true })");
+      await sleep(150);
+      const writeTypedPage = await attachPage((u) => u === writeTypedPrep.url);
+      if (writeTypedPage) {
+        const box = await evalIn(
+          writeTypedPage.sessionId,
+          "(() => { const r = document.getElementById('box').getBoundingClientRect(); return { x: r.x + 8, y: r.y + 8 }; })()"
+        );
+        await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y }, writeTypedPage.sessionId);
+        await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: box.x, y: box.y, button: "left", clickCount: 1 }, writeTypedPage.sessionId);
+        await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", clickCount: 1 }, writeTypedPage.sessionId);
+        await cdp("Input.insertText", { text: "messaggio digitato" }, writeTypedPage.sessionId);
+        await sleep(150);
+      }
+      const typedBox = writeTypedPage ? await evalIn(writeTypedPage.sessionId, "(document.getElementById('box')||{}).textContent || ''") : "";
+      const writeTyped = await pop("chrome.runtime.sendMessage({ cmd: 'lighten', tabIds: [" + writeTypedPrep.id + "] })");
+      const writeTypedOne = (writeTyped && writeTyped.results && writeTyped.results[0]) || {};
+      let typedBack = "";
+      if (writeTypedOne.ok && writeTypedOne.id) {
+        const restoredTyped = await pop("chrome.runtime.sendMessage({ cmd: 'restore', tabId: " + writeTypedOne.id + " })");
+        if (restoredTyped && restoredTyped.id) {
+          for (let n = 0; n < 40; n++) {
+            await sleep(150);
+            try {
+              typedBack = await pop(`chrome.scripting.executeScript({ target: { tabId: ${restoredTyped.id} }, func: () => (document.getElementById("box")||{}).textContent || "" }).then((r) => (r && r[0] && r[0].result) || "")`);
+              if (/messaggio digitato/.test(typedBack || "")) break;
+            } catch (err) {}
+          }
+        }
+      }
+      check(
+        "writing block con testo digitato nella casella alleggerito e ripristinato",
+        /messaggio digitato/.test(typedBox || "") && writeTypedOne.ok === true && /messaggio digitato/.test(typedBack || ""),
+        JSON.stringify({ typedBox, writeTypedOne, typedBack })
+      );
+    } else {
+      check("writing block con testo digitato nella casella alleggerito e ripristinato", false, "scheda assente");
     }
 
     await pop("chrome.storage.local.set({ auto: true, minutes: 5 })");

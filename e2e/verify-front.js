@@ -90,7 +90,7 @@ const TEXT = "Questo paragrafo racconta una storia abbastanza lunga da poter all
     check("ferma da un minuto torna leggera anche davanti", now.ferma.light && now.ferma.active, JSON.stringify(now.ferma));
     check("un campo riempito dal sito non la trattiene", now.precompilata.light);
     check("quella appena toccata resta il sito", !now.usata.light);
-    check("dove c'è del testo scritto resta il sito", !now.scritta.light && (await inPage(now.scritta.id, `return document.getElementById("t").value;`)) === "mezza risposta");
+    check("dove c'è del testo scritto resta il sito dopo un minuto", !now.scritta.light && (await inPage(now.scritta.id, `return document.getElementById("t").value;`)) === "mezza risposta");
     check("la pagina di accesso davanti resta", !now.accesso.light);
     check("una chiamata in corso resta", !now.chiamata.light);
     check("il sito escluso non si tocca mai", !now.esclusa.light);

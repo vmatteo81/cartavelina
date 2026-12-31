@@ -64,11 +64,11 @@ const TEXT = "Questo paragrafo racconta una storia abbastanza lunga da poter all
     check("e si può togliere da lì", (await text("off-sites")) === "" && (await env.pop(`document.getElementById("off-sites-title").hidden`)), "");
 
     const forum = await env.pop(`chrome.tabs.query({}).then((ts) => ts.find((t) => t.url.includes("forum")).id)`);
-    await env.swEval(`chrome.tabs.get(${forum}).then((t) => rememberRefusal(t.id, t.url, PROBE_WHY.form))`);
+    await env.swEval(`chrome.tabs.get(${forum}).then((t) => rememberRefusal(t.id, t.url, PROBE_WHY.error))`);
     await env.pop("chrome.storage.local.set({ auto: true, minutes: 240 })");
     await fresh();
     const why = await env.pop(`(document.querySelector("#tabs .why") || {}).textContent || ""`);
-    check("dice perché una scheda resta normale", why === "C'è qualcosa in scrittura o un file scelto. Riprovo da sola.", why);
+    check("dice perché una scheda resta normale", why === "Non riesco a leggere la pagina. Riprovo da sola.", why);
     const expired = await env.swEval(`(async () => { const t = await chrome.tabs.get(${forum}); const a = await isRefused(t.id, t.url); await chrome.storage.session.set({ ["refuse:" + t.id]: { url: t.url, at: Date.now() - 11 * 60000 } }); return [a, await isRefused(t.id, t.url)].join(); })()`);
     check("il rifiuto scade dopo dieci minuti", expired === "true,false", expired);
     await env.pop("chrome.storage.local.set({ auto: false })");

@@ -8,7 +8,7 @@ if (!globalThis.cartavelinaAuth && typeof importScripts === "function") {
 
 const api = globalThis.browser ?? chrome;
 const isFirefox = api.runtime.getURL("").startsWith("moz-extension:");
-const WORKER_VERSION = "0.8.8";
+const WORKER_VERSION = "0.8.12";
 // Prova un sito alla volta: solo questi si alleggeriscono, gli altri restano veri. Lista vuota = tutti.
 const ONLY_SITES = []; // vuota = tutti i siti; "sito.it/pagina$" = solo quella pagina
 
@@ -67,10 +67,8 @@ const POPUP_PREFIX = api.runtime.getURL(POPUP_PAGE);
 const EXT_ORIGIN = api.runtime.getURL("");
 const SESSION_FULL_MSG =
   "Memoria dell'estensione piena: chiudi qualche copia leggera e riprova. La scheda originale non è stata toccata.";
-const FILE_REFUSE = "C'è un file già scelto: la scheda resta com'è.";
-const COMPOSE_REFUSE = "C'è un messaggio in scrittura: la scheda resta com'è.";
 const FORM_CHECK_FAIL = "Controllo dei moduli non riuscito: la scheda resta com'è.";
-const APP_NOTICE = "Pagina leggera di un'app. Per usarla, apri il sito vero.";
+const APP_NOTICE = "Pagina leggera di un'app. Per usarla, torna al sito originale.";
 const MAX_TAB_IDS = 200;
 const MAX_FIELDS = 200;
 const MAX_FIELDS_BYTES = 200 * 1024;
@@ -556,6 +554,8 @@ function formHasEdits(forLighten) {
     (el) => el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable)
   );
   for (const root of roots) {
+    // Writing block: testo del modello, non una modifica dell'utente.
+    if (root.closest('[data-testid="chatgpt-writing-block"], [data-oai-writing-block-surface]')) continue;
     if (root.textContent.trim() !== "") return true;
   }
   // Sospensione nativa: anche un contenteditable vuoto con il focus conta.
@@ -583,7 +583,7 @@ async function checkForms(tabId, forLighten) {
   }
 }
 
-// Ispezione per l'alleggerimento: file scelto, messaggio in scrittura, campi da conservare.
+// Ispezione per l'alleggerimento: campi e bozze da conservare.
 // Deve restare autonoma: executeScript la serializza.
 function inspectLightenFrame() {
   const SKIP_INPUT_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "password", "file"]);
@@ -623,7 +623,10 @@ function inspectLightenFrame() {
 
   function fieldType(el) {
     const tag = el.tagName;
-    return tag === "INPUT" ? String(el.type || "text") : tag === "TEXTAREA" ? "textarea" : "select";
+    if (tag === "INPUT") return String(el.type || "text");
+    if (tag === "TEXTAREA") return "textarea";
+    if (tag === "SELECT") return "select";
+    return "rich";
   }
 
   function namedGroup(el) {
@@ -670,35 +673,31 @@ function inspectLightenFrame() {
     return sel.selectedIndex > 0;
   }
 
-  const out = { refuse: "", frameUrl: "", fields: [] };
+  const out = { frameUrl: "", fields: [] };
   try {
     out.frameUrl = String(location.href || "");
   } catch {
     out.frameUrl = "";
   }
 
-  for (const el of document.querySelectorAll('input[type="file"]')) {
-    if (el.files && el.files.length > 0) {
-      out.refuse = "file";
-      break;
-    }
-  }
-
+  const fields = [];
+  // Bozze dei contenteditable: prima degli altri campi. I writing block si saltano sempre.
   const ua = navigator.userActivation;
-  const userActive = Boolean(ua && ua.hasBeenActive === true);
-  if (!out.refuse && userActive) {
+  if ((ua && ua.hasBeenActive) || globalThis.cartavelinaDraft === true) {
     const roots = Array.from(document.querySelectorAll("[contenteditable]")).filter(
       (el) => el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable)
     );
     for (const root of roots) {
-      if ((root.textContent || "").trim() !== "") {
-        out.refuse = "compose";
-        break;
-      }
+      if (fields.length >= 200) break;
+      if (root.closest('[data-testid="chatgpt-writing-block"], [data-oai-writing-block-surface]')) continue;
+      if ((root.textContent || "").trim() === "") continue;
+      const loc = root.id
+        ? { by: "id", id: String(root.id), tag: String(root.tagName || ""), type: "rich" }
+        : { by: "css", css: cssPath(root), tag: String(root.tagName || ""), type: "rich" };
+      fields.push({ loc, kind: "rich", value: String(root.innerText || "").replace(/\n+$/, "") });
     }
   }
 
-  const fields = [];
   for (const el of document.querySelectorAll("input, textarea, select")) {
     if (fields.length >= 200) break;
     const tag = el.tagName;
@@ -742,7 +741,10 @@ function restoreFieldsInFrame(fields) {
 
   function fieldType(el) {
     const tag = el.tagName;
-    return tag === "INPUT" ? String(el.type || "text") : tag === "TEXTAREA" ? "textarea" : "select";
+    if (tag === "INPUT") return String(el.type || "text");
+    if (tag === "TEXTAREA") return "textarea";
+    if (tag === "SELECT") return "select";
+    return "rich";
   }
 
   function kindOk(el, loc) {
@@ -832,10 +834,57 @@ function restoreFieldsInFrame(fields) {
     return String(index);
   }
 
+  function richVisible(el) {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse") return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function richFallback() {
+    const roots = Array.from(document.querySelectorAll("[contenteditable]")).filter((el) => {
+      if (!el.isContentEditable || (el.parentElement && el.parentElement.isContentEditable)) return false;
+      if (!el.closest("form") || !richVisible(el)) return false;
+      return (el.textContent || "").trim() === "";
+    });
+    return roots.length === 1 ? roots[0] : null;
+  }
+
+  function putCaret(el) {
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
   if (!Array.isArray(fields)) return { applied };
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i];
     if (!field || typeof field !== "object") continue;
+    if (field.kind === "rich") {
+      let el = findField(field.loc);
+      if (!el) el = richFallback();
+      if (!el) continue;
+      if ((el.textContent || "").trim() !== "") {
+        applied.push(keyOf(field, i));
+        continue;
+      }
+      try {
+        el.focus();
+        putCaret(el);
+        document.execCommand("insertText", false, String(field.value == null ? "" : field.value));
+        if ((el.textContent || "").trim() !== "") {
+          globalThis.cartavelinaDraft = true;
+          applied.push(keyOf(field, i));
+        }
+      } catch {
+        // Bozza non scritta: si riprova al giro dopo.
+      }
+      continue;
+    }
     const el = findField(field.loc);
     if (!el) continue;
     if (document.activeElement === el) continue;
@@ -882,18 +931,15 @@ function frameResultsOk(results) {
   return (
     Array.isArray(results) &&
     results.length > 0 &&
-    results.every((r) => r && r.result && typeof r.result === "object" && typeof r.result.refuse === "string")
+    results.every((r) => r && r.result && typeof r.result === "object" && Array.isArray(r.result.fields))
   );
 }
 
 function mergeInspectResults(results) {
   const urlCount = new Map();
   const fields = [];
-  let refuse = "";
   for (const r of results) {
     const rec = r.result;
-    if (rec.refuse === "file") refuse = "file";
-    else if (!refuse && rec.refuse === "compose") refuse = "compose";
     const url = typeof rec.frameUrl === "string" ? rec.frameUrl : "";
     const order = urlCount.get(url) || 0;
     urlCount.set(url, order + 1);
@@ -905,7 +951,7 @@ function mergeInspectResults(results) {
   }
   let kept = fields;
   while (kept.length && byteLen(JSON.stringify(kept)) > MAX_FIELDS_BYTES) kept = kept.slice(0, -1);
-  return { status: refuse || "clean", refuse, fields: kept };
+  return { status: "clean", fields: kept };
 }
 
 async function runInspect(tabId, allFrames, timeoutMs) {
@@ -931,7 +977,7 @@ async function inspectTabForLighten(tabId) {
   } catch {
     // Anche il frame principale non ha risposto.
   }
-  return { status: "error", refuse: "", fields: [] };
+  return { status: "error", fields: [] };
 }
 
 async function tabAnswers(tabId) {
@@ -954,7 +1000,8 @@ async function restoreFieldsOnce(tabId, entry) {
   if (!fields.length) return;
   await waitTabComplete(tabId, RESTORE_LOAD_MS);
   const pending = fields.map((field, index) => ({ ...field, _i: index }));
-  const deadline = Date.now() + RESTORE_FIELDS_MS;
+  const waitMs = fields.some((f) => f && f.kind === "rich") ? 15000 : RESTORE_FIELDS_MS;
+  const deadline = Date.now() + waitMs;
   while (pending.length && Date.now() < deadline) {
     try {
       const hrefs = await api.scripting.executeScript({
@@ -1296,7 +1343,7 @@ async function lightPageLooksReady(lightId) {
               content &&
               !bar.hidden &&
               typeof notice.textContent === "string" &&
-              (notice.textContent.includes("sola lettura") || notice.textContent.includes("Pagina leggera") || notice.textContent.includes("Apri il sito vero") || notice.textContent.includes("torna viva quando la apri"))
+              (notice.textContent.includes("sola lettura") || notice.textContent.includes("Pagina leggera") || notice.textContent.includes("sito originale") || notice.textContent.includes("Apri il sito vero") || notice.textContent.includes("torna viva quando la apri"))
           );
         },
       }),
@@ -1378,6 +1425,7 @@ async function finishLighten(originalId, lightId, entry, ready, opts) {
     if (!(await tabExists(lightId))) {
       return { ok: false, reason: "La copia leggera non esiste più." };
     }
+    await clearRealHold(originalId);
     await removeTabQuietly(originalId);
     if (await tabExists(originalId)) {
       await sleep(REMOVE_CHECK_MS);
@@ -1403,7 +1451,7 @@ async function finishLighten(originalId, lightId, entry, ready, opts) {
   return { ok: true, id: lightId, freedKb, beforeKb };
 }
 
-async function lightenOne(tabId, ignoreForms, opts) {
+async function lightenOne(tabId, opts) {
   const auto = Boolean(opts && opts.auto);
   if (await isMasterOff()) return { ok: false, reason: "Cartavelina è spenta.", silent: auto };
   if (!isTabId(tabId)) return { ok: false, reason: "Scheda non valida." };
@@ -1430,10 +1478,6 @@ async function lightenOne(tabId, ignoreForms, opts) {
     return { ok: false, reason: FORM_CHECK_FAIL, formError: true };
   }
   fields = Array.isArray(inspected.fields) ? inspected.fields : [];
-  if (!ignoreForms) {
-    if (inspected.status === "file") return { ok: false, reason: FILE_REFUSE };
-    if (inspected.status === "compose") return { ok: false, reason: COMPOSE_REFUSE };
-  }
 
   const scroll = await captureScroll(tabId);
   const before = await estimateTab(tabId);
@@ -1622,14 +1666,14 @@ async function recoverPendings() {
 }
 
 // Lightens several tabs in turn; measures real freed memory when the host is connected.
-async function lightenTabs(tabIds, ignoreForms) {
+async function lightenTabs(tabIds) {
   const measuring = port !== null;
   const before = measuring ? (await getStatus()).status : null;
   const results = [];
   for (const id of tabIds) {
     let r;
     try {
-      r = await lightenOne(id, Boolean(ignoreForms) && tabIds.length === 1);
+      r = await lightenOne(id);
     } catch (err) {
       r = { ok: false, reason: err?.message || "Errore imprevisto." };
     }
@@ -1652,8 +1696,45 @@ async function lightenTabs(tabIds, ignoreForms) {
   return { results, freedKb, measuredKb, stats, connected: measuring };
 }
 
+const realKey = (tabId) => "real:" + tabId;
+let realHoldMs = 5 * 60 * 1000;
+
+async function clearRealHold(tabId) {
+  if (!isTabId(tabId)) return;
+  await api.storage.session.remove(realKey(tabId)).catch(() => {});
+}
+
+async function injectIdle(tabId) {
+  try {
+    await api.scripting.executeScript({ target: { tabId, allFrames: true }, func: idleInFrame });
+  } catch {
+    try {
+      await api.scripting.executeScript({ target: { tabId }, func: idleInFrame });
+    } catch {
+      // Best effort: il conto dell'inattività può partire al giro dopo.
+    }
+  }
+}
+
+async function afterRestoreLoad(tabId) {
+  await waitTabComplete(tabId, RESTORE_LOAD_MS);
+  await injectIdle(tabId);
+}
+
+// false se non c'è la chiave o il tempo è zero. I 5 minuti si allungano finché l'utente interagisce.
+async function realHeld(tab, now) {
+  if (!tab || !isTabId(tab.id) || !realHoldMs) return false;
+  const at = (await api.storage.session.get(realKey(tab.id)))[realKey(tab.id)];
+  if (typeof at !== "number") return false;
+  if (now - at < realHoldMs) return true;
+  if ((now - Date.now()) + (await frontIdleMs(tab)) < realHoldMs) return true;
+  await clearRealHold(tab.id);
+  return false;
+}
+
 // wanted: un'altra pagina dello stesso sito, scelta dal menu della copia.
-async function restoreLight(lightTabId, wanted) {
+// holdReal: vero solo per "restore" e "restore_self".
+async function restoreLight(lightTabId, wanted, holdReal) {
   if (!isTabId(lightTabId)) return { ok: false, reason: "Scheda non valida." };
   const tab = await api.tabs.get(lightTabId).catch(() => null);
   if (!tab) return { ok: false, reason: "La copia leggera non esiste più." };
@@ -1685,6 +1766,13 @@ async function restoreLight(lightTabId, wanted) {
   }
   await joinGroupOf(tab, restored.id);
   await clearAppBlock(url);
+  if (holdReal) {
+    try {
+      await api.storage.session.set({ [realKey(restored.id)]: Date.now() });
+    } catch {
+      // Quota piena: il sito può tornare leggero prima dei 5 minuti.
+    }
+  }
   await removeTabQuietly(lightTabId);
   await cleanupLightTab(lightTabId);
   await addStats({ freedKb: -((entry && entry.freedKb) || 0) });
@@ -1693,6 +1781,7 @@ async function restoreLight(lightTabId, wanted) {
       .then(() => restoreScrollOnce(restored.id, entry))
       .catch(() => {});
   }
+  if (holdReal) afterRestoreLoad(restored.id).catch(() => {});
   await syncOpenLightTabs();
   return { ok: true, id: restored.id };
 }
@@ -1719,16 +1808,48 @@ async function migrateRefreshDefault() {
 
 async function getSettings() {
   await migrateRefreshDefault();
-  const raw = await api.storage.local.get(["auto", "minutes", "excludedSites", "refreshMinutes", "wakeOnVisit", "noAppSites", "onlySites", "trialState", "trialKeep"]);
+  const raw = await api.storage.local.get(["auto", "minutes", "excludedSites", "refreshMinutes", "wakeOnVisit", "onlySites", "trialState", "trialKeep"]);
   return {
     auto: raw.auto !== false,
     minutes: raw.minutes != null ? clampMinutes(raw.minutes) : 1,
     refreshMinutes: raw.refreshMinutes != null ? clampRefreshMinutes(raw.refreshMinutes) : 1,
     wakeOnVisit: raw.wakeOnVisit === true,
     excludedSites: Array.isArray(raw.excludedSites) ? raw.excludedSites.filter((s) => typeof s === "string") : [],
-    noAppSites: Array.isArray(raw.noAppSites) ? raw.noAppSites.filter((s) => typeof s === "string") : [],
     onlySites: raw.trialState === "vera" ? ["nessuno.invalid", ...(raw.trialKeep || [])] : Array.isArray(raw.onlySites) ? raw.onlySites.filter((s) => typeof s === "string") : ONLY_SITES,
   };
+}
+
+// Una volta all'avvio: le app fermate tornano ad aggiornarsi e la chiave sparisce.
+async function dropNoAppSites() {
+  await loadReaderTestHost();
+  try {
+    const all = await api.storage.session.get(null);
+    const patch = {};
+    for (const [key, entry] of Object.entries(all || {})) {
+      if (!key.startsWith("page:") || !entry || typeof entry !== "object") continue;
+      if (entry.refreshMode !== "none" || entry.appPaused) continue;
+      const url = entry.url || "";
+      const appish = entry.appCopy || entry.readerCopy || isGmailUrl(url) || isReaderUrl(url) || entry.refreshWay === "ferma" || entry.refreshWay === "app" || entry.refreshWay === "posta";
+      if (!appish) continue; // "none" per altri motivi resta com'è
+      const next = { ...entry };
+      if (isGmailUrl(url)) next.refreshMode = "mail";
+      else if (next.readerCopy || isReaderUrl(url)) next.refreshMode = "simple";
+      else next.refreshMode = "app";
+      next.notRefreshable = false;
+      if (next.refreshWay === "ferma") {
+        next.refreshWay = next.refreshMode === "mail" ? "posta" : next.refreshMode === "simple" ? "testo" : "app";
+      }
+      patch[key] = next;
+    }
+    if (Object.keys(patch).length) await api.storage.session.set(patch);
+  } catch {
+    // Senza sessione le copie si riaccendono al disegno.
+  }
+  try {
+    await api.storage.local.remove(["noAppSites", "siteWeights"]);
+  } catch {
+    // Chiave già assente o storage non pronto.
+  }
 }
 
 function siteAllowed(settings, url) {
@@ -1815,7 +1936,7 @@ const STARTUP_WAIT_MS = 1500;
 
 // Un rifiuto scade: spesso è un intoppo del momento, non un difetto della pagina.
 const REFUSE_MS = 10 * 60 * 1000;
-const PROBE_WHY = { form: "C'è qualcosa in scrittura o un file scelto", changing: "La pagina cambia di continuo", error: "Non riesco a leggere la pagina" };
+const PROBE_WHY = { changing: "La pagina cambia di continuo", error: "Non riesco a leggere la pagina" };
 
 async function rememberRefusal(tabId, url, reason) {
   if (!isTabId(tabId)) return;
@@ -1996,7 +2117,6 @@ async function runInTab(tabId, func) {
 async function autoProbe(tabId) {
   const inspected = await inspectTabForLighten(tabId);
   if (inspected.status === "error") return "formerror";
-  if (inspected.status === "file" || inspected.status === "compose") return "form";
   let first;
   try {
     first = await runInTab(tabId, pageFingerprint);
@@ -2360,7 +2480,18 @@ async function autoTickTab(tabId, now, settings, limit) {
   if (await newTabProtected(tabId, now)) return null;
   const last = typeof tab.lastAccessed === "number" ? tab.lastAccessed : 0;
   const ahead = now - Date.now(); // zero, tranne nelle prove
-  const stillFront = async (t) => ahead + (await frontIdleMs(t)) >= limit && !(await inTheMiddle(t.id));
+  if (await realHeld(tab, now)) return null;
+  const stillFront = async (t) => {
+    const idle = ahead + (await frontIdleMs(t));
+    if (idle < limit) return false;
+    if (await anyFrame(t.id, visiblePassword)) return false;
+    if (await anyFrame(t.id, watchingInFrame)) return false;
+    // Testo scritto: la scheda davanti aspetta almeno 5 minuti senza tocchi.
+    if ((await anyFrame(t.id, usedInFrame)) && (await anyFrame(t.id, formHasEdits, [true]))) {
+      return idle >= Math.max(limit, 5 * 60 * 1000);
+    }
+    return true;
+  };
   if (!front && now - last < limit) return null;
   if (settings.excludedSites.includes(hostOf(tab.url))) return null;
   if (await isRefused(tab.id, tab.url)) return null;
@@ -2397,7 +2528,7 @@ async function autoTickTab(tabId, now, settings, limit) {
 
   let r;
   try {
-    r = await lightenOne(tab.id, false, { auto: true, stillFront: front ? stillFront : null });
+    r = await lightenOne(tab.id, { auto: true, stillFront: front ? stillFront : null });
   } catch (err) {
     r = { ok: false, reason: err?.message || "Errore imprevisto." };
   }
@@ -2418,7 +2549,8 @@ async function autoTickNow(now) {
     for (const tab of await api.tabs.query({})) {
       if (!isTabId(tab.id) || tab.active || tab.audible || !isWebUrl(tab.url) || !siteAllowed(settings, tab.url)) continue;
       if (await newTabProtected(tab.id, now)) continue;
-      await enqueueWork(() => lightenOne(tab.id, false), false).catch(() => {});
+      if (await realHeld(tab, now)) continue;
+      await enqueueWork(() => lightenOne(tab.id), false).catch(() => {});
     }
   }
   if (!settings.auto) return { ok: true, skipped: true, results: [] };
@@ -3389,15 +3521,12 @@ async function userHasRealSite(url) {
 
 async function listAppLightTabs() {
   await loadReaderTestHost();
-  const settings = await getSettings();
   const tabs = await api.tabs.query({});
   const out = [];
   for (const t of tabs) {
     if (!isTabId(t.id) || !isLightUrl(t.url)) continue;
     const original = parseLightUrl(t.url).original;
     if (!isWebUrl(original)) continue;
-    const host = hostOf(original);
-    if (settings.noAppSites.includes(host)) continue;
     const entry = await entryOfLightTab(t.id);
     const url = (entry && entry.url) || original;
     if (isReaderUrl(url) || (entry && entry.mailOk && entry.refreshMode === "mail")) continue;
@@ -4194,11 +4323,6 @@ async function refreshOneAppNowSerial(tabId, force) {
   if (await appPaused()) {
     return { ok: false, paused: true, reason: "Aggiornamento delle app spento fino al prossimo avvio del browser" };
   }
-  const settingsNow = await getSettings();
-  const originalNow = originalOfLight(tab);
-  if (settingsNow.noAppSites.includes(hostOf(originalNow))) {
-    return { ok: false, reason: "App ferma." };
-  }
   const original = originalOfLight(tab);
   const entry = await entryOfLightTab(tabId);
   const url = (entry && entry.url) || original;
@@ -4848,7 +4972,7 @@ async function lightenMasterTabs(masterTabs) {
       else if (live && isWebUrl(live.url)) {
         let r;
         try {
-          r = await lightenOne(live.id, false);
+          r = await lightenOne(live.id);
         } catch (err) {
           r = { ok: false, reason: err?.message || "Errore imprevisto." };
         }
@@ -5025,7 +5149,6 @@ async function listTabs({ measureAll }) {
         else if (entry && (entry.appCopy || entry.refreshMode === "app") && !row.readerCopy) row.refreshWay = "app";
         else row.refreshWay = "testo";
         if (row.readerCopy && row.refreshWay !== "ferma" && row.refreshWay !== "app") row.refreshWay = "testo";
-        if (settings.noAppSites.includes(site) && (row.refreshWay === "app" || row.refreshWay === "posta" || row.readerCopy)) row.refreshWay = "ferma";
       } else {
         const shouldMeasure = !row.discarded && (measureAll || (!row.active && idle));
         if (shouldMeasure) {
@@ -5224,6 +5347,7 @@ api.tabs.onRemoved.addListener((tabId) => {
   clearLoginHit(tabId).catch(() => {});
   clearRefusal(tabId).catch(() => {});
   clearChanging(tabId).catch(() => {});
+  clearRealHold(tabId).catch(() => {});
   setHoldWake(tabId, false).catch(() => {});
   onWorkerTabRemoved(tabId).catch(() => {});
   scheduleListPrune();
@@ -5254,9 +5378,14 @@ api.tabs.onUpdated.addListener((tabId, info) => {
     } else maybeClearLoginHold(tabId, info.url).catch(() => {});
   }
   if (info.status === "complete") {
-    api.tabs.get(tabId).then((t) => {
+    api.tabs.get(tabId).then(async (t) => {
       if (t && isLightUrl(t.url)) return protectLightTab(tabId);
-      if (t && isWebUrl(t.url) && !isLightUrl(t.url)) return maybeClearLoginHold(tabId, t.url);
+      if (t && isWebUrl(t.url) && !isLightUrl(t.url)) {
+        await maybeClearLoginHold(tabId, t.url);
+        const held = (await api.storage.session.get(realKey(tabId)))[realKey(tabId)];
+        if (typeof held === "number") await injectIdle(tabId);
+        return null;
+      }
       return null;
     }).catch(() => {});
   }
@@ -5317,7 +5446,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!isLightSender(sender)) return false;
     runQueued(async () => {
       if (await isMasterOff()) return restoreLightForMaster(sender.tab.id);
-      return restoreLight(sender.tab.id, msg.url);
+      return restoreLight(sender.tab.id, msg.url, true);
     }).then(sendResponse, (err) =>
       sendResponse({ ok: false, reason: err?.message ?? String(err) })
     );
@@ -5364,18 +5493,6 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     appStatus().then(sendResponse, () => sendResponse({ paused: false, blocked: {} }));
     return true;
   }
-  if (msg.cmd === "app_enable") {
-    if (!isLightSender(sender)) return false;
-    const host = hostOf(parseLightUrl(sender.url || sender.tab.url || "").original);
-    getSettings().then(async (s) => {
-      const next = s.noAppSites.filter((h) => h !== host);
-      if (msg.on === false && host) next.push(host);
-      await api.storage.local.set({ noAppSites: next });
-      sendResponse({ ok: true, on: !next.includes(host) });
-    }, () => sendResponse({ ok: false }));
-    return true;
-  }
-
   const fromWelcome = msg.cmd === "master_on" && isOwnSender(sender) && sender.url.startsWith(api.runtime.getURL("welcome.html"));
   if (!isPopupSender(sender) && !fromWelcome) return false;
 
@@ -5397,12 +5514,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ results: [], error: "Richiesta non valida." });
       return false;
     }
-    const ignoreForms = msg.ignoreForms === true;
-    if (ignoreForms && ids.length !== 1) {
-      sendResponse({ results: [], error: "Richiesta non valida." });
-      return false;
-    }
-    runQueued(() => lightenTabs(ids, ignoreForms)).then(sendResponse, (err) =>
+    runQueued(() => lightenTabs(ids)).then(sendResponse, (err) =>
       sendResponse({ results: [], error: err?.message ?? String(err) })
     );
     return true;
@@ -5420,7 +5532,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     runQueued(async () => {
       if (await isMasterOff()) return restoreLightForMaster(msg.tabId);
-      return restoreLight(msg.tabId);
+      return restoreLight(msg.tabId, undefined, true);
     }).then(sendResponse, (err) =>
       sendResponse({ ok: false, reason: err?.message ?? String(err) })
     );
@@ -5461,6 +5573,7 @@ api.alarms.get(SUGGEST_ALARM).then((have) => {
 }).catch(() => {});
 connect();
 restoreStoppedExtensions(api).catch(() => {});
+dropNoAppSites().catch(() => {});
 migrateRefreshDefault().catch(() => {});
 clearOldRefusals().catch(() => {});
 runQueued(() => recoverPendings()).catch(() => {});

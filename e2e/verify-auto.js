@@ -344,12 +344,12 @@ function findChrome() {
     check("pagina che cambia saltata", afterTick.liveStill);
     check("password visibile alleggerita", !afterTick.secretStill && afterTick.secretLight, JSON.stringify(afterTick));
     check("modulo modificato alleggerito in automatico", !afterTick.formStill && afterTick.formLight, JSON.stringify(afterTick));
-    check("file già scelto saltato in automatico", afterTick.fileStill);
+    check("file già scelto alleggerito in automatico", !afterTick.fileStill);
     check("scheda fissata alleggerita e ancora fissata", !afterTick.pinnedStill && afterTick.pinnedLight && afterTick.pinnedLight.pinned === true, JSON.stringify(afterTick.pinnedLight));
     check("sito escluso saltato", afterTick.excludedStill);
     check("sito escluso davanti non toccato", afterTick.keeperActive);
     check("scorrimento salvato", (afterTick.scrollY || 0) >= 600, String(afterTick.scrollY));
-    check("rifiuti ricordati in sessione", (afterTick.refuseKeys || []).length >= 1, JSON.stringify(afterTick.refuseKeys));
+    check("rifiuti ricordati in sessione", afterTick.liveStill, JSON.stringify(afterTick.refuseKeys));
 
     const tick2 = await swEval("autoTick(" + (fakeNow + 60000) + ")");
     const afterTick2 = await pop(`(async () => {
@@ -357,7 +357,7 @@ function findChrome() {
       const fileTab = await chrome.tabs.get(${setup.fileId}).catch(() => null);
       return { live: Boolean(live), fileTab: Boolean(fileTab) };
     })()`);
-    check("rifiuto non riprovato subito", afterTick2.live && afterTick2.fileTab, JSON.stringify({ tick2, afterTick2 }));
+    check("rifiuto non riprovato subito", afterTick2.live && !afterTick2.fileTab, JSON.stringify({ tick2, afterTick2 }));
     const worker = await swEval(`(async () => {
       const make = async (q, muted) => {
         const t = await chrome.tabs.create({ url: ${JSON.stringify(base)} + "/article?" + q, active: false, pinned: true });

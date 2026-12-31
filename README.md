@@ -24,7 +24,7 @@ One computer, one set of tabs: your numbers will differ. These figures were meas
 
 ## How it works
 
-- Automatic lightening waits at least five minutes from a new tab's first web address. After that, the tab goes light when you switch tabs or after one minute without touching it, even if it is in front. Those rules apply right away when you reopen a real site from its light copy. You can change the idle time or exclude sites in the popup.
+- Automatic lightening waits at least five minutes from a new tab's first web address. After that, the tab goes light when you switch tabs or after one minute without touching it, even if it is in front. A front tab with typed text waits five minutes without interaction. When you return to the original site from its light copy, it stays open for five minutes, and that time stretches while you keep using it. You can change the idle time or exclude sites in the popup.
 - Every minute the light page reads the site again and keeps only the text. New lines collect in a box at the top until you press **Letto** (read), and the tab title shows how many there are.
 - Pinned tabs become light too, and stay pinned.
 - The copy uses the full window width: long text flows in columns, dashboard tiles become a row of figures, short sections and rankings sit side by side.
@@ -34,7 +34,7 @@ One computer, one set of tabs: your numbers will differ. These figures were meas
 - Apps are reopened every minute too, within the time budget for each round. Failed reads are retried less often.
 - Gmail is read through its Atom feed. Yahoo Mail and Aruba Webmail have a small reader of their own and share one mail layout. Every other site goes through the same generic path.
 - If your login has expired, the real site comes back by itself.
-- **Apri il sito vero** (open the real site) restores the original in the same place, with the form values you had typed.
+- **Torna a sito originale** (back to the original site) restores the original in the same place, with the form values and drafts you had typed.
 
 The interface is in Italian for now.
 
@@ -64,7 +64,7 @@ There is an optional Rust program for Linux that suspends idle tabs and moves co
 
 - Light pages are read-only.
 - Some sites refuse automatic reading or ask for a check. In that case the original comes back.
-- Reading web apps every minute saves memory but uses processor time, battery and network. You can turn it off for each site.
+- Reading web apps every minute saves memory but uses processor time, battery and network.
 - A new line counts as news only if it is still there at the next read, so it shows up about a minute later. On pages that shuffle their content at every load it takes one or two reads more, and now and then a shuffled line may still slip through. Mail and dashboards are not delayed.
 - This is an early version.
 
