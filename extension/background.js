@@ -8,7 +8,7 @@ if (!globalThis.cartavelinaAuth && typeof importScripts === "function") {
 
 const api = globalThis.browser ?? chrome;
 const isFirefox = api.runtime.getURL("").startsWith("moz-extension:");
-const WORKER_VERSION = "0.8.12";
+const WORKER_VERSION = "0.8.13";
 // Prova un sito alla volta: solo questi si alleggeriscono, gli altri restano veri. Lista vuota = tutti.
 const ONLY_SITES = []; // vuota = tutti i siti; "sito.it/pagina$" = solo quella pagina
 
@@ -106,6 +106,7 @@ const DISCARD_HARD_MS = 3000;
 const WORKER_VISIT_KEY = "workerVisit";
 let lastUserTabId = null;
 let loginConfirmMs = 10000;
+let loginBounceMs = 6000;
 const readyByTab = new Map(); // tabId -> messaggio "light_ready" già ricevuto
 const readyWaiters = new Map(); // tabId -> funzione che attende "light_ready"
 const restoringIds = new Set();
@@ -3638,6 +3639,29 @@ async function visitAppOnce(visit, item) {
   if (loaded.url && /^chrome-error:|^about:neterror/i.test(loaded.url)) {
     return { ok: false, reason: "Il sito non si è caricato." };
   }
+  if (urlLooksLogin(loaded.url) && !sameAddress(loaded.url, url)) {
+    const until = Math.min(Date.now() + loginBounceMs, started + appMaxMs);
+    while (Date.now() < until) {
+      if (visit.stopped) return APP_VISIT_SKIPPED;
+      if (epoch !== visitEpoch || (await isMasterOff())) {
+        return { ok: false, reason: "Aggiornamento interrotto." };
+      }
+      const t = await api.tabs.get(workerId).catch(() => null);
+      if (!t) return { ok: false, reason: "La scheda di lavoro si è chiusa." };
+      if (visit.stopped) return APP_VISIT_SKIPPED;
+      await keepWorkerInactive(workerId);
+      if (t.status === "complete" && sameAddress(t.url, url)) {
+        loaded = t;
+        break;
+      }
+      const left = until - Date.now();
+      if (left > 0) await sleep(Math.min(100, left));
+    }
+    if (visit.stopped) return APP_VISIT_SKIPPED;
+    if (epoch !== visitEpoch || (await isMasterOff())) {
+      return { ok: false, reason: "Aggiornamento interrotto." };
+    }
+  }
   const prevEntry = await entryOfLightTab(item.tabId);
   if (visit.stopped) return APP_VISIT_SKIPPED;
   const prevChars = entryTextChars(prevEntry);
@@ -4621,6 +4645,7 @@ globalThis.setAppTiming = (opts) => {
   if (!opts || typeof opts !== "object") return;
   if (typeof opts.stableMs === "number") appStableMs = Math.max(0, opts.stableMs);
   if (typeof opts.maxMs === "number") appMaxMs = Math.max(200, opts.maxMs);
+  if (typeof opts.loginBounceMs === "number") loginBounceMs = Math.max(0, opts.loginBounceMs);
   if (typeof opts.readyMs === "number") appReadyMs = Math.max(0, opts.readyMs);
   if (typeof opts.gapMs === "number") appGapMs = Math.max(0, opts.gapMs);
   if (typeof opts.itemHardMs === "number") itemHardMs = Math.max(100, opts.itemHardMs);

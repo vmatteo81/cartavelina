@@ -12,10 +12,11 @@ function startServer() {
   let splashHits = 0;
   let appBlank = false;
   let redirReady = false;
+  let expired = false;
   const server = http.createServer((req, res) => {
     const url = req.url.split("?")[0];
     const html = (title, body) => {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(`<!doctype html><meta charset="utf-8"><title>${title}</title>${body}`);
     };
     if (url === "/news") {
@@ -46,7 +47,7 @@ function startServer() {
     if (url === "/home") {
       return html("Casa", `<main><h1>Casa</h1><p>${TEXT}</p><p>casa-ok</p></main>`);
     }
-    if (url === "/login") {
+    if (url === "/expire" && expired) {
       return html("Accedi", `<main><h1>Accedi</h1><p>Inserisci le credenziali.</p><form><input name="u"><input type="password" name="p"></form></main>`);
     }
     if (url === "/expire") {
@@ -111,6 +112,7 @@ document.getElementById("root").append(m);
     setNewsMin: (v) => { newsMin = v; },
     setBlank: (v) => { appBlank = v; },
     setRedir: (v) => { redirReady = v; },
+    expire: () => { expired = true; },
   })));
 }
 
@@ -286,19 +288,20 @@ document.getElementById("root").append(m);
     const expire = await lighten("/expire");
     const expirePage = expire && expire.url ? await env.attachPage((u) => u === expire.url) : null;
     if (expirePage) {
-      await env.evalIn(expirePage.sessionId, `setRefreshUrl(${JSON.stringify(base + "/login")})`);
+      srv.expire();
       await env.evalIn(expirePage.sessionId, "forceRefresh()");
       await sleep(280);
       await env.evalIn(expirePage.sessionId, "forceRefresh()").catch(() => {});
       let orig = null;
+      let still = true;
       for (let n = 0; n < 30; n++) {
         const tabs = await env.pop("chrome.tabs.query({}).then((ts) => ts.map((t) => ({ id: t.id, url: t.url })))");
         orig = (tabs || []).find((t) => (t.url || "").includes("/expire") && !(t.url || "").includes("light.html"));
-        const still = (tabs || []).some((t) => t.id === expire.id);
+        still = (tabs || []).some((t) => t.id === expire.id);
         if (orig && !still) break;
         await sleep(100);
       }
-      check("accesso scaduto riapre l'originale", Boolean(orig), JSON.stringify(orig));
+      check("accesso scaduto riapre l'originale", Boolean(orig) && !still, JSON.stringify(orig));
     } else {
       check("accesso scaduto riapre l'originale", false, JSON.stringify(expire || {}));
     }

@@ -16,6 +16,7 @@ function startServer() {
   let inflight = 0;
   let maxInflight = 0;
   let news = "versione-uno";
+  const expired = new Map();
   const server = http.createServer((req, res) => {
     const url = req.url.split("?")[0];
     hits.push({ url, method: req.method, t: Date.now() });
@@ -23,6 +24,11 @@ function startServer() {
       res.writeHead(code, { "content-type": type, ...(extra || {}) });
       res.end(body);
     };
+    if (expired.get(req.url) === 302) {
+      res.writeHead(302, { location: "/login", "cache-control": "no-store" });
+      res.end();
+      return;
+    }
     if (url === "/changing") {
       inflight += 1;
       maxInflight = Math.max(maxInflight, inflight);
@@ -35,13 +41,13 @@ ${Array.from({ length: 30 }, (_, i) => `<p>Riga di riempimento ${i} per poter sc
       }, 80);
       return;
     }
+    if (url === "/login" || expired.get(req.url) === 200) {
+      return done(200, "text/html; charset=utf-8", `<!doctype html><meta charset="utf-8"><title>Accedi</title>
+<main><h1>Accedi</h1><p>Inserisci le credenziali.</p><form><input name="u"><input type="password" name="p"></form></main>`, { "cache-control": "no-store" });
+    }
     if (url === "/same") {
       return done(200, "text/html; charset=utf-8", `<!doctype html><meta charset="utf-8"><title>Uguale</title>
-<main><h1>Uguale</h1><p>${TEXT}</p></main>`);
-    }
-    if (url === "/login") {
-      return done(200, "text/html; charset=utf-8", `<!doctype html><meta charset="utf-8"><title>Accedi</title>
-<main><h1>Accedi</h1><p>Inserisci le credenziali.</p><form><input name="u"><input type="password" name="p"></form></main>`);
+<main><h1>Uguale</h1><p>${TEXT}</p></main>`, { "cache-control": "no-store" });
     }
     if (url === "/hn") {
       const rows = Array.from({ length: 30 }, (_, i) => {
@@ -70,11 +76,6 @@ ${rows}
 ${Array.from({ length: 12 }, (_, i) => `<p>Riga catalogo ${i} con testo sufficiente per la copia leggera del negozio.</p>`).join("")}
 <div hidden><form action="/login"><input name="u"><input type="password" name="p"></form></div>
 <p>fondo negozio</p></main>`);
-    }
-    if (url === "/login-redir") {
-      res.writeHead(302, { location: "/login" });
-      res.end();
-      return;
     }
     if (url === "/too429") {
       return done(429, "text/plain", "slow", { "Retry-After": "2" });
@@ -114,6 +115,7 @@ ${Array.from({ length: 12 }, (_, i) => `<p>Riga catalogo ${i} con testo sufficie
       getMax: () => maxInflight,
       resetMax: () => { maxInflight = inflight; },
       setNews: (v) => { news = v; },
+      expire: (path, status) => { expired.set(path, status); },
     }));
   });
 }
@@ -261,6 +263,7 @@ function findChrome() {
     if (swLogin) {
       const { sessionId } = await cdp("Target.attachToTarget", { targetId: swLogin.targetId, flatten: true });
       await evalIn(sessionId, "typeof setLoginConfirmMs === 'function' && setLoginConfirmMs(60000)");
+      await evalIn(sessionId, "setAppTiming({ loginBounceMs: 100 })");
     }
 
     const attachPage = async (pred) => {
@@ -350,42 +353,13 @@ function findChrome() {
       check("pagina invariata senza evidenziare", false, "copia assente");
     }
 
-    const login = await lightenPath("/changing?login=1");
-    const loginPage = login && login.url ? await attachPage((u) => u === login.url) : null;
-    if (loginPage) {
-      await pop(`chrome.tabs.update(${login.id}, { url: ${JSON.stringify("chrome-extension://" + extId + "/light.html")} }).catch(() => null)`);
-    }
-    const loginLight = await lightenPath("/same?forlogin=1");
-    // Usa una copia il cui URL originale punta al redirect di login.
-    const loginTab = await pop(`(async () => {
-      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-      const tab = await chrome.tabs.create({ url: ${JSON.stringify(base + "/same")}, active: false });
-      for (let i = 0; i < 40; i++) {
-        const t = await chrome.tabs.get(tab.id);
-        if (t.status === "complete") break;
-        await pause(100);
-      }
-      const res = await chrome.runtime.sendMessage({ cmd: "lighten", tabIds: [tab.id] });
-      const one = (res && res.results && res.results[0]) || {};
-      if (!one.ok) return one;
-      const light = await chrome.tabs.get(one.id);
-      const token = ((light.url || "").split("#")[1] || "").split("&")[0];
-      const key = "page:" + token;
-      const got = await chrome.storage.session.get(key);
-      const entry = got[key];
-      entry.url = ${JSON.stringify(base + "/login-redir")};
-      await chrome.storage.session.set({ [key]: entry });
-      return { ok: true, id: light.id, url: light.url, key };
-    })()`);
+    const redirectPath = "/same?forlogin=1";
+    const loginTab = await lightenPath(redirectPath);
     const loginView = loginTab && loginTab.url ? await attachPage((u) => u === loginTab.url) : null;
     if (loginView) {
-      await evalIn(loginView.sessionId, "location.reload()");
-      await sleep(400);
-      const again = await attachPage((u) => (u || "").includes("light.html") && (u || "").includes(encodeURIComponent(base + "/same")));
-      const sess = again || loginView;
-      await evalIn(sess.sessionId, `setRefreshUrl(${JSON.stringify(base + "/login-redir")})`);
-      await evalIn(sess.sessionId, "forceRefresh()");
-      const loginDom = await evalIn(sess.sessionId, `({
+      srv.expire(redirectPath, 302);
+      await evalIn(loginView.sessionId, "forceRefresh()");
+      const loginDom = await evalIn(loginView.sessionId, `({
         bar: (document.getElementById("bar-freed") || {}).textContent || "",
         text: document.body.textContent || ""
       })`);
@@ -486,10 +460,11 @@ function findChrome() {
       check("articolo con login nascosto si aggiorna", false, JSON.stringify(shop || {}));
     }
 
-    const realLogin = await lightenPath("/same?forlogin=2");
+    const realLoginPath = "/same?forlogin=2";
+    const realLogin = await lightenPath(realLoginPath);
     const realLoginView = realLogin && realLogin.url ? await attachPage((u) => u === realLogin.url) : null;
     if (realLoginView) {
-      await evalIn(realLoginView.sessionId, `setRefreshUrl(${JSON.stringify(base + "/login")})`);
+      srv.expire(realLoginPath, 200);
       await evalIn(realLoginView.sessionId, "forceRefresh()");
       const realLoginDom = await evalIn(realLoginView.sessionId, `({
         bar: (document.getElementById("bar-freed") || {}).textContent || "",

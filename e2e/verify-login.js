@@ -4,18 +4,20 @@ const { startChrome, sleep } = require("./harness");
 
 const OVERALL_MS = 59000;
 const TEXT = "Questo paragrafo racconta una storia abbastanza lunga da poter alleggerire la scheda. ".repeat(5);
+const LOGIN_FORM = `<main><h1>Accedi</h1><p>Inserisci le credenziali.</p><form><input name="u"><input type="password" name="p"></form></main>`;
 
 function startServer() {
   let mode = "ok";
   let flaky = 0;
+  const expired = new Map();
   const server = http.createServer((req, res) => {
     const url = req.url.split("?")[0];
-    const html = (title, body) => {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    const html = (title, body, status = 200) => {
+      res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(`<!doctype html><meta charset="utf-8"><title>${title}</title>${body}`);
     };
     if (url === "/login") {
-      return html("Accedi", `<main><h1>Accedi</h1><p>Inserisci le credenziali.</p><form><input name="u"><input type="password" name="p"></form></main>`);
+      return html("Accedi", LOGIN_FORM);
     }
     if (url === "/email") {
       return html("Apple ID", `<main><h1>Accedi</h1><p>Email o numero di telefono</p><form><input type="email" name="email"></form></main>`);
@@ -23,15 +25,13 @@ function startServer() {
     if (url === "/captcha") {
       return html("Just a moment...", `<main><h1>Just a moment</h1><form id="challenge-form"><p>Verify you are human</p></form></main>`);
     }
-    if (url === "/redir") {
-      res.writeHead(302, { location: "/login" });
+    if (expired.get(req.url) === 302) {
+      res.writeHead(302, { location: "/login", "cache-control": "no-store" });
       res.end();
       return;
     }
-    if (url === "/unauth") {
-      res.writeHead(401, { "content-type": "text/plain" });
-      res.end("no");
-      return;
+    if (expired.get(req.url) === 401) {
+      return html("Accedi", LOGIN_FORM, 401);
     }
     if (url === "/flaky") {
       flaky += 1;
@@ -77,6 +77,8 @@ m.append(p); document.getElementById("root").append(m);
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({
     server,
     setMode: (v) => { mode = v; },
+    expire: (path, status) => { expired.set(path, status); },
+    restore: (path) => { expired.delete(path); },
   })));
 }
 
@@ -103,7 +105,7 @@ m.append(p); document.getElementById("root").append(m);
     check("estensione caricata", Boolean(env.extId), env.extId);
     await env.pop("chrome.storage.local.set({ auto: false, refreshMinutes: 1, minutes: 1 })");
     await env.swEval("setLoginConfirmMs(250)");
-    await env.swEval("setAppTiming({ stableMs: 200, maxMs: 4000, gapMs: 0 })");
+    await env.swEval("setAppTiming({ stableMs: 200, maxMs: 4000, gapMs: 0, loginBounceMs: 100 })");
 
     const lighten = async (pathName, extra) => env.pop(`(async () => {
       const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -120,13 +122,13 @@ m.append(p); document.getElementById("root").append(m);
       return { ok: true, id: light.id, url: light.url, index: light.index, pinned: light.pinned };
     })()`);
 
-    const waitOriginal = async (needle, lightId) => {
+    const waitOriginal = async (needle, lightId, previousId) => {
       for (let n = 0; n < 40; n++) {
         const tabs = await env.pop("chrome.tabs.query({}).then((ts) => ts.map((t) => ({ id: t.id, url: t.url, active: t.active, pinned: t.pinned, index: t.index })))");
         const orig = (tabs || []).find((t) => {
           const u = t.url || "";
-          if (u.includes("light.html") || u.includes("popup.html") || u === "about:blank") return false;
-          return u.includes(needle) || (needle === "/login" && u.includes("/home?redir=1")) || (needle === "/captcha" && u.includes("/home?cap=1"));
+          if (t.id === previousId || u.includes("light.html") || u.includes("popup.html") || u === "about:blank") return false;
+          return u.includes(needle) || (needle === "/captcha" && u.includes("/home?cap=1"));
         });
         const still = (tabs || []).some((t) => t.id === lightId);
         if (orig && !still) return { orig, tabs };
@@ -139,7 +141,7 @@ m.append(p); document.getElementById("root").append(m);
     const expire = async (light, fetchPath) => {
       const page = light && light.url ? await env.attachPage((u) => u === light.url) : null;
       if (!page) return null;
-      await env.evalIn(page.sessionId, `setRefreshUrl(${JSON.stringify(base + fetchPath)})`);
+      if (fetchPath) await env.evalIn(page.sessionId, `setRefreshUrl(${JSON.stringify(base + fetchPath)})`);
       await env.evalIn(page.sessionId, "forceRefresh()");
       await sleep(400);
       await env.evalIn(page.sessionId, "forceRefresh()").catch(() => {});
@@ -148,16 +150,20 @@ m.append(p); document.getElementById("root").append(m);
 
     const keeper = await env.pop(`chrome.tabs.create({ url: ${JSON.stringify(base + "/home")}, active: true }).then((t) => t.id)`);
 
-    const redir = await lighten("/home?redir=1");
+    const redirPath = "/home?redir=1";
+    const redir = await lighten(redirPath);
     check("copia per redirect", redir && redir.ok, JSON.stringify(redir || {}));
-    await expire(redir, "/redir");
+    srv.expire(redirPath, 302);
+    await expire(redir);
     const afterRedir = await waitOriginal("/login", redir.id);
     check("302 login riapre il sito", Boolean(afterRedir.orig), JSON.stringify(afterRedir.tabs));
 
-    const unauth = await lighten("/home?unauth=1");
-    await expire(unauth, "/unauth");
-    const after401 = await waitOriginal("/unauth", unauth.id);
-    check("401 riapre il sito", Boolean(after401.orig) || Boolean((after401.tabs || []).find((t) => (t.url || "").includes("/home?unauth=1") && !(t.url || "").includes("light.html"))), JSON.stringify(after401.tabs));
+    const unauthPath = "/home?unauth=1";
+    const unauth = await lighten(unauthPath);
+    srv.expire(unauthPath, 401);
+    await expire(unauth);
+    const after401 = await waitOriginal(unauthPath, unauth.id);
+    check("401 riapre il sito", Boolean(after401.orig), JSON.stringify(after401.tabs));
 
     srv.setMode("ok");
     const app = await lighten("/app");
@@ -189,12 +195,14 @@ m.append(p); document.getElementById("root").append(m);
     const slowTab = slow && slow.id ? await env.pop("chrome.tabs.get(" + slow.id + ").catch(() => null)") : null;
     check("429 non riapre", Boolean(slowTab && (slowTab.url || "").includes("light.html")), JSON.stringify(slowTab));
 
-    const focusLight = await lighten("/home?focus=1");
+    const focusPath = "/home?focus=1";
+    const focusLight = await lighten(focusPath);
     await env.pop("chrome.tabs.update(" + keeper + ", { active: true })");
-    await expire(focusLight, "/redir");
-    await waitOriginal("/login", focusLight.id);
+    srv.expire(focusPath, 302);
+    await expire(focusLight);
+    const afterFocus = await waitOriginal("/login", focusLight.id, afterRedir.orig?.id);
     const activeNow = await env.pop("chrome.tabs.query({ active: true, lastFocusedWindow: true }).then((ts) => ts[0] && ts[0].id)");
-    check("riapertura senza rubare il fuoco", activeNow === keeper, JSON.stringify({ activeNow, keeper }));
+    check("riapertura senza rubare il fuoco", Boolean(afterFocus.orig) && activeNow === keeper, JSON.stringify({ activeNow, keeper }));
 
     const cap = await lighten("/home?cap=1");
     await expire(cap, "/captcha");
@@ -218,13 +226,14 @@ m.append(p); document.getElementById("root").append(m);
 
     const signed = afterRedir.orig;
     if (signed) {
-      await env.pop("chrome.tabs.update(" + signed.id + ", { url: " + JSON.stringify(base + "/home?signed=1") + " })");
+      srv.restore(redirPath);
+      await env.pop("chrome.tabs.update(" + signed.id + ", { url: " + JSON.stringify(base + redirPath) + " })");
       await sleep(400);
       await env.swEval("autoTick(Date.now() + 10 * 60 * 1000)");
       let became = false;
       for (let n = 0; n < 30; n++) {
         const tabs = await env.pop("chrome.tabs.query({}).then((ts) => ts.map((t) => t.url || ''))");
-        if ((tabs || []).some((u) => u.includes("light.html") && u.includes(encodeURIComponent(base + "/home?signed=1")))) {
+        if ((tabs || []).some((u) => u.includes("light.html") && u.includes(encodeURIComponent(base + redirPath)))) {
           became = true;
           break;
         }

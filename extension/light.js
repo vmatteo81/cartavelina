@@ -1669,6 +1669,15 @@
     api.runtime.sendMessage({ cmd: "login_clear" }).catch(() => {});
   }
 
+  async function refreshHtmlAsApp() {
+    liveEntry.appCopy = true;
+    liveEntry.refreshMode = "app";
+    liveEntry.notRefreshable = false;
+    liveEntry.refreshWay = refreshWayOf(liveEntry);
+    await saveLiveEntry();
+    await requestAppRefresh();
+  }
+
   async function refreshHtml() {
     if (!liveUrl || !liveEntry) return;
     if (typeof navigator.onLine === "boolean" && navigator.onLine === false) return;
@@ -1696,7 +1705,7 @@
       throw err;
     }
     if (res.status === 401) {
-      await handleAuthProblem("login");
+      await refreshHtmlAsApp();
       return;
     }
     if (!res.ok) {
@@ -1711,7 +1720,7 @@
     const finalUrl = res.url || liveUrl;
     if (hostOfUrl(finalUrl) && hostOfUrl(finalUrl) !== hostOfUrl(liveUrl)) {
       if (urlLooksLogin(finalUrl) && globalThis.cartavelinaAuth && cartavelinaAuth.leftOwnAddress(liveUrl, finalUrl)) {
-        await handleAuthProblem("login");
+        await refreshHtmlAsApp();
         return;
       }
       liveEntry.refreshFail = true;
@@ -1719,7 +1728,7 @@
       return;
     }
     if (urlLooksLogin(finalUrl) && globalThis.cartavelinaAuth && cartavelinaAuth.leftOwnAddress(liveUrl, finalUrl)) {
-      await handleAuthProblem("login");
+      await refreshHtmlAsApp();
       return;
     }
     const ctype = (res.headers.get("content-type") || "").toLowerCase();
@@ -1737,7 +1746,7 @@
       return;
     }
     if (auth.login || (hasPassword && !prevCopyWasLogin() && ((extraction && extraction.chars) || 0) < 600)) {
-      await handleAuthProblem("login");
+      await refreshHtmlAsApp();
       return;
     }
     const baseline = !liveEntry.refreshBaseline;
@@ -1982,14 +1991,11 @@
         cache: "no-cache",
         signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       });
-      if (res.status === 401) {
-        await handleAuthProblem("login");
-        return { entry: null, reason: "Accesso scaduto.", auth: true };
-      }
+      let login = res.status === 401;
       if (res.status === 403 || res.status === 429 || res.status >= 500) {
         return { entry: null, reason: "Lettura HTML non riuscita (" + res.status + ")." };
       } else if (!res.ok) {
-        htmlReason = "Lettura HTML non riuscita.";
+        if (!login) htmlReason = "Lettura HTML non riuscita.";
       } else {
         const finalUrl = res.url || original;
         const html = await readCapped(res);
@@ -1998,11 +2004,8 @@
           await handleAuthProblem("challenge");
           return { entry: null, reason: "Il sito chiede una verifica.", auth: true };
         }
-        if (auth.login || (urlLooksLogin(finalUrl) && globalThis.cartavelinaAuth && cartavelinaAuth.leftOwnAddress(original, finalUrl))) {
-          await handleAuthProblem("login");
-          return { entry: null, reason: "Accesso scaduto.", auth: true };
-        }
-        const reader = await readerForUrl(original);
+        login = auth.login || (urlLooksLogin(finalUrl) && globalThis.cartavelinaAuth && cartavelinaAuth.leftOwnAddress(original, finalUrl));
+        const reader = !login && await readerForUrl(original);
         if (reader) {
           const read = reader.read(html, original);
           if (read && Array.isArray(read.items) && read.items.length) {
@@ -2029,12 +2032,10 @@
             return { entry: null, reason: htmlReason };
           }
         }
-        const { extraction, hasPassword } = reader ? { extraction: null, hasPassword: false } : await distillHtml(html, original);
+        const { extraction, hasPassword } = reader || login ? { extraction: null, hasPassword: false } : await distillHtml(html, original);
         if (!reader && hasPassword && extraction && (extraction.chars || 0) < 600) {
-          await handleAuthProblem("login");
-          return { entry: null, reason: "Accesso scaduto.", auth: true };
-        }
-        if (!reader && extraction && (extraction.chars || 0) >= 200 && !extraction.app) {
+          login = true;
+        } else if (!reader && extraction && (extraction.chars || 0) >= 200 && !extraction.app) {
           htmlEntry = {
             v: 1,
             url: original,
@@ -2049,8 +2050,15 @@
             refreshBaseline: true,
             refreshedAt: Date.now(),
           };
-        } else if (!reader) {
+        } else if (!reader && !login) {
           htmlReason = "L'HTML non contiene il testo della pagina.";
+        }
+      }
+      if (login) {
+        htmlReason = "Accesso scaduto.";
+        if (isGmailUrl(original) || await readerForUrl(original)) {
+          await handleAuthProblem("login");
+          return { entry: null, reason: htmlReason, auth: true };
         }
       }
     } catch (err) {
